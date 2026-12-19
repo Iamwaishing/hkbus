@@ -1,0 +1,106 @@
+name: Build and Deploy HKBus PWA
+
+on:
+  schedule:
+    - cron: "30 21 * * *"
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+    inputs:
+      force_rebuild_data:
+        description: "Force rebuild HK bus static dataset from data.gov.hk"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "hkbus-pages"
+  cancel-in-progress: false
+
+jobs:
+  build_and_deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Determine whether static data rebuild is needed
+        id: check_rebuild
+        run: |
+          REBUILD="false"
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            REBUILD="true"
+          elif [ "${{ github.event.inputs.force_rebuild_data }}" = "true" ]; then
+            REBUILD="true"
+          elif [ "${{ github.event_name }}" = "push" ]; then
+            CHANGED=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || echo "scripts/build_hkbus.py")
+            if echo "$CHANGED" | grep -q "^scripts/build_hkbus.py$"; then
+              REBUILD="true"
+            fi
+          fi
+          echo "rebuild=$REBUILD" >> "$GITHUB_OUTPUT"
+
+      - name: Restore cached HKBus dataset
+        id: data_cache
+        if: steps.check_rebuild.outputs.rebuild == 'false'
+        uses: actions/cache/restore@v4
+        with:
+          path: _site/data
+          key: hkbus-data-${{ hashFiles('scripts/build_hkbus.py') }}-${{ github.run_id }}
+          restore-keys: |
+            hkbus-data-${{ hashFiles('scripts/build_hkbus.py') }}-
+
+      - name: Install Python dependencies and build HKBus dataset
+        if: steps.check_rebuild.outputs.rebuild == 'true' || steps.data_cache.outputs.cache-hit == ''
+        run: |
+          pip install --quiet requests
+          python3 scripts/build_hkbus.py
+
+      - name: Save HKBus dataset cache
+        if: steps.check_rebuild.outputs.rebuild == 'true' || steps.data_cache.outputs.cache-hit == ''
+        uses: actions/cache/save@v4
+        with:
+          path: _site/data
+          key: hkbus-data-${{ hashFiles('scripts/build_hkbus.py') }}-${{ github.run_id }}
+
+      - name: Prepare _site frontend and version.json
+        run: |
+          mkdir -p _site
+          if [ -f index.html ]; then
+            cp index.html _site/index.html
+          else
+            echo '<!doctype html><meta charset="utf-8"><title>HKBus</title><p>HKBus data ready. Check <a href="data/meta.json">meta.json</a>.</p>' > _site/index.html
+          fi
+          touch _site/.nojekyll
+          BUILD_TIME=$(TZ="Asia/Hong_Kong" date +"%Y-%m-%dT%H:%M:%S+08:00")
+          SHORT_SHA="${GITHUB_SHA::7}"
+          printf '{"version":"%s","builtAt":"%s"}\n' "$SHORT_SHA" "$BUILD_TIME" > _site/version.json
+
+      - name: Setup GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
