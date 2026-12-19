@@ -1,0 +1,3811 @@
+<!doctype html>
+<html lang="zh-HK">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="HKBus" />
+  <meta name="theme-color" content="#4f46e5" id="metaThemeColor" />
+  <title>HKBus — 香港實時巴士</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <style>
+    :root {
+      --bg: #f4f6fb;
+      --surface: #ffffff;
+      --surface-alt: #eef2f8;
+      --surface-hover: #e5ebf5;
+      --border: rgba(15, 23, 42, 0.09);
+      --text: #0f172a;
+      --text-muted: #64748b;
+      --accent: #4f46e5;
+      --accent-strong: #4338ca;
+      --accent-soft: rgba(79, 70, 229, 0.12);
+      --accent-contrast: #ffffff;
+      --numpad-bg: #eef2f9;
+      --numpad-key: #ffffff;
+      --numpad-key-active: #e0e7ff;
+      --header-bg: rgba(255, 255, 255, 0.88);
+      --danger: #dc2626;
+      --success: #059669;
+      --warning: #d97706;
+      --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.09);
+      --radius-sm: 10px;
+      --radius-md: 14px;
+      --radius-lg: 18px;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --tabbar-height: 62px;
+      --header-height: 54px;
+    }
+
+    [data-mode="dark"] {
+      --bg: #0b1120;
+      --surface: #131c31;
+      --surface-alt: #1a2640;
+      --surface-hover: #223152;
+      --border: rgba(148, 163, 184, 0.16);
+      --text: #f1f5f9;
+      --text-muted: #94a3b8;
+      --numpad-bg: #0f172a;
+      --numpad-key: #1e293b;
+      --numpad-key-active: #334155;
+      --header-bg: rgba(15, 23, 42, 0.88);
+      --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.25);
+      --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.35);
+    }
+
+    [data-theme="indigo"] { --accent: #4f46e5; --accent-strong: #4338ca; --accent-soft: rgba(79, 70, 229, 0.14); --accent-contrast: #ffffff; }
+    [data-theme="kmb"] { --accent: #dc2626; --accent-strong: #b91c1c; --accent-soft: rgba(220, 38, 38, 0.14); --accent-contrast: #ffffff; }
+    [data-theme="ctb"] { --accent: #d97706; --accent-strong: #b45309; --accent-soft: rgba(245, 158, 11, 0.18); --accent-contrast: #ffffff; }
+    [data-theme="nt"] { --accent: #059669; --accent-strong: #047857; --accent-soft: rgba(5, 150, 105, 0.14); --accent-contrast: #ffffff; }
+    [data-theme="harbour"] { --accent: #0284c7; --accent-strong: #0369a1; --accent-soft: rgba(2, 132, 199, 0.14); --accent-contrast: #ffffff; }
+    [data-theme="lavender"] { --accent: #7c3aed; --accent-strong: #6d28d9; --accent-soft: rgba(124, 58, 237, 0.14); --accent-contrast: #ffffff; }
+    [data-theme="mono"] { --accent: #18181b; --accent-strong: #09090b; --accent-soft: rgba(24, 24, 27, 0.12); --accent-contrast: #ffffff; }
+    [data-mode="dark"][data-theme="mono"] { --accent: #e4e4e7; --accent-strong: #ffffff; --accent-soft: rgba(228, 228, 231, 0.16); --accent-contrast: #09090b; }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang HK", "Noto Sans TC", "Segoe UI", Roboto, sans-serif;
+      touch-action: manipulation;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button, input, textarea {
+      font: inherit;
+      color: inherit;
+    }
+
+    button {
+      border: none;
+      background: none;
+      cursor: pointer;
+      padding: 0;
+    }
+
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+      max-width: 720px;
+      margin: 0 auto;
+      background: var(--bg);
+      position: relative;
+      box-shadow: 0 0 40px rgba(0, 0, 0, 0.08);
+    }
+
+    .top-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: calc(var(--safe-top) + 8px) 14px 8px;
+      font-size: 13px;
+      font-weight: 600;
+      z-index: 40;
+    }
+
+    .top-banner.visible { display: flex; }
+    .top-banner.update-banner { background: var(--success); color: #ffffff; }
+    .top-banner.install-banner { background: var(--accent); color: var(--accent-contrast); }
+
+    .banner-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .banner-btn {
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.22);
+      color: inherit;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .banner-close {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(255, 255, 255, 0.16);
+      font-size: 14px;
+    }
+
+    .app-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: calc(var(--safe-top) + 8px) 14px 8px;
+      min-height: calc(var(--header-height) + var(--safe-top));
+      background: var(--header-bg);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--border);
+      z-index: 30;
+      flex-shrink: 0;
+    }
+
+    .top-banner.visible + .app-header,
+    .top-banner.visible + .top-banner + .app-header {
+      padding-top: 8px;
+      min-height: var(--header-height);
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .brand-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      flex-shrink: 0;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .brand-title {
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      line-height: 1.1;
+    }
+
+    .brand-sub {
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--text-muted);
+      letter-spacing: 0.04em;
+    }
+
+    .header-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .pill-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 999px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text);
+      transition: background 0.15s, transform 0.1s;
+    }
+
+    .pill-btn:active { transform: scale(0.96); }
+
+    .main-viewport {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .tab-page {
+      display: none;
+      flex-direction: column;
+      height: 100%;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .tab-page.active { display: flex; }
+
+    .pull-indicator {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 0;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--accent);
+      background: var(--bg);
+      z-index: 10;
+      transition: height 0.18s ease;
+    }
+
+    .scroll-area {
+      flex: 1;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: 10px 12px 24px;
+    }
+
+    .chip-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 12px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .chip-row::-webkit-scrollbar { display: none; }
+
+    .chip {
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 700;
+      white-space: nowrap;
+      background: var(--surface-alt);
+      color: var(--text-muted);
+      border: 1px solid transparent;
+      transition: all 0.15s;
+    }
+
+    .chip.active {
+      background: var(--accent);
+      color: var(--accent-contrast);
+    }
+
+    .search-bar-wrap {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 12px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .search-input-box {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      height: 40px;
+      padding: 0 12px;
+      border-radius: 12px;
+      background: var(--surface-alt);
+      border: 1.5px solid transparent;
+    }
+
+    .search-input-box:focus-within {
+      border-color: var(--accent);
+      background: var(--surface);
+    }
+
+    .search-input-box input {
+      flex: 1;
+      width: 100%;
+      min-width: 0;
+      border: none;
+      background: none;
+      outline: none;
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .search-clear-btn {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--border);
+      color: var(--text-muted);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+    }
+
+    .search-clear-btn.visible { display: inline-flex; }
+
+    .icon-action-btn {
+      height: 40px;
+      padding: 0 11px;
+      border-radius: 12px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      font-size: 13px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      white-space: nowrap;
+    }
+
+    .icon-action-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .card-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .route-card {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 11px 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-sm);
+      cursor: pointer;
+      transition: transform 0.1s, background 0.15s;
+      text-align: left;
+      width: 100%;
+    }
+
+    .route-card:active {
+      transform: scale(0.99);
+      background: var(--surface-alt);
+    }
+
+    .route-badge {
+      min-width: 60px;
+      height: 40px;
+      padding: 0 8px;
+      border-radius: 10px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 17px;
+      font-weight: 900;
+      letter-spacing: -0.02em;
+      flex-shrink: 0;
+      color: #ffffff;
+      box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.18);
+    }
+
+    .route-badge.co-kmb { background: #dc2626; }
+    .route-badge.co-lwb { background: #ea580c; }
+    .route-badge.co-ctb { background: linear-gradient(180deg, #facc15 0%, #eab308 100%); color: #1e3a8a; }
+    .route-badge.co-joint {
+      background: linear-gradient(125deg, #dc2626 0%, #dc2626 48%, #facc15 52%, #eab308 100%);
+      color: #ffffff;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+    }
+    .route-badge.co-lwb-joint {
+      background: linear-gradient(125deg, #ea580c 0%, #ea580c 48%, #facc15 52%, #eab308 100%);
+      color: #ffffff;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+    }
+
+    .route-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .route-dest-row {
+      display: flex;
+      align-items: baseline;
+      gap: 5px;
+      font-size: 15px;
+      font-weight: 800;
+      line-height: 1.25;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .dest-prefix {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    .route-sub-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 3px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .mini-tag {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 6px;
+      border-radius: 5px;
+      font-size: 10px;
+      font-weight: 800;
+      background: var(--surface-alt);
+      color: var(--text-muted);
+    }
+
+    .mini-tag.tag-kmb { background: rgba(220, 38, 38, 0.14); color: #dc2626; }
+    .mini-tag.tag-lwb { background: rgba(234, 88, 12, 0.14); color: #ea580c; }
+    .mini-tag.tag-ctb { background: rgba(234, 179, 8, 0.22); color: #a16207; }
+    [data-mode="dark"] .mini-tag.tag-ctb { color: #fde047; }
+    .mini-tag.tag-joint { background: var(--accent-soft); color: var(--accent); }
+    .mini-tag.tag-special { background: rgba(124, 58, 237, 0.14); color: #7c3aed; }
+    [data-mode="dark"] .mini-tag.tag-special { color: #c4b5fd; }
+    .mini-tag.tag-live { background: rgba(5, 150, 105, 0.15); color: #059669; }
+    [data-mode="dark"] .mini-tag.tag-live { color: #34d399; }
+    .mini-tag.tag-sched { background: rgba(100, 116, 139, 0.16); color: var(--text-muted); }
+
+    .route-right {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      justify-content: center;
+      gap: 3px;
+      flex-shrink: 0;
+    }
+
+    .fare-text {
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--text);
+    }
+
+    .chevron {
+      font-size: 14px;
+      color: var(--text-muted);
+    }
+
+    .eta-stack {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 2px;
+      min-width: 74px;
+    }
+
+    .eta-primary {
+      font-size: 17px;
+      font-weight: 900;
+      color: var(--accent);
+      line-height: 1.1;
+      white-space: nowrap;
+    }
+
+    .eta-primary.arriving { color: var(--success); }
+    .eta-primary.empty { font-size: 13px; color: var(--text-muted); font-weight: 700; }
+
+    .eta-secondary {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .numpad-container {
+      background: var(--numpad-bg);
+      border-top: 1px solid var(--border);
+      padding: 8px 10px 10px;
+      flex-shrink: 0;
+      user-select: none;
+    }
+
+    .numpad-container.collapsed { display: none; }
+
+    .numpad-layout {
+      display: grid;
+      grid-template-columns: 3fr 1.25fr;
+      gap: 8px;
+    }
+
+    .numpad-digits {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+
+    .numpad-letters {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 5px;
+      max-height: 196px;
+      overflow-y: auto;
+      scrollbar-width: none;
+      align-content: start;
+    }
+
+    .numpad-letters::-webkit-scrollbar { display: none; }
+
+    .num-key {
+      height: 44px;
+      border-radius: 11px;
+      background: var(--numpad-key);
+      border: 1px solid var(--border);
+      font-size: 19px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+      transition: transform 0.08s, opacity 0.12s, background 0.1s;
+    }
+
+    .num-key.letter-key {
+      height: 36px;
+      font-size: 14px;
+    }
+
+    .num-key.func-key {
+      font-size: 14px;
+      background: var(--surface-alt);
+    }
+
+    .num-key:active:not(:disabled) {
+      transform: scale(0.94);
+      background: var(--numpad-key-active);
+    }
+
+    .num-key:disabled {
+      opacity: 0.24;
+      cursor: default;
+      box-shadow: none;
+    }
+
+    .swipe-item-wrap {
+      position: relative;
+      overflow: hidden;
+      border-radius: var(--radius-md);
+    }
+
+    .swipe-delete-bg {
+      position: absolute;
+      inset: 0;
+      background: var(--danger);
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      padding-right: 18px;
+      font-size: 13px;
+      font-weight: 800;
+      border-radius: var(--radius-md);
+    }
+
+    .swipe-content {
+      position: relative;
+      z-index: 2;
+      transition: transform 0.2s ease;
+      background: var(--bg);
+      border-radius: var(--radius-md);
+    }
+
+    .swipe-content.dragging { transition: none; }
+
+    .saved-edit-controls {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      margin-right: 4px;
+    }
+
+    .order-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .order-btn.del {
+      background: rgba(220, 38, 38, 0.14);
+      color: var(--danger);
+      border-color: rgba(220, 38, 38, 0.24);
+    }
+
+    .tab-bar {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      height: calc(var(--tabbar-height) + var(--safe-bottom));
+      padding-bottom: var(--safe-bottom);
+      background: var(--header-bg);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+      z-index: 30;
+    }
+
+    .tab-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      color: var(--text-muted);
+      font-size: 11px;
+      font-weight: 700;
+      transition: color 0.15s;
+    }
+
+    .tab-btn svg {
+      width: 22px;
+      height: 22px;
+      stroke-width: 2.1;
+    }
+
+    .tab-btn.active { color: var(--accent); }
+
+    .settings-group {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 14px;
+      margin-bottom: 12px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .settings-title {
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin: 0 0 10px;
+    }
+
+    .theme-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    .theme-swatch-btn {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 10px;
+      border-radius: 11px;
+      background: var(--surface-alt);
+      border: 1.5px solid transparent;
+      font-size: 13px;
+      font-weight: 700;
+      text-align: left;
+    }
+
+    .theme-swatch-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .swatch-dot {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      border: 2px solid rgba(255, 255, 255, 0.7);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+    }
+
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .setting-row:last-child { border-bottom: none; padding-bottom: 2px; }
+    .setting-row:first-of-type { padding-top: 2px; }
+
+    .setting-label {
+      font-size: 14px;
+      font-weight: 700;
+    }
+
+    .setting-desc {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .segmented {
+      display: inline-flex;
+      background: var(--surface-alt);
+      padding: 3px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+
+    .seg-btn {
+      padding: 6px 10px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-muted);
+    }
+
+    .seg-btn.active {
+      background: var(--surface);
+      color: var(--accent);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .switch {
+      position: relative;
+      width: 46px;
+      height: 27px;
+      border-radius: 999px;
+      background: var(--surface-hover);
+      border: 1px solid var(--border);
+      transition: background 0.2s;
+      flex-shrink: 0;
+    }
+
+    .switch::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 21px;
+      height: 21px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+      transition: transform 0.2s;
+    }
+
+    .switch.on {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .switch.on::after { transform: translateX(19px); }
+
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin: 10px 0;
+    }
+
+    .stat-box {
+      background: var(--surface-alt);
+      border-radius: 10px;
+      padding: 8px;
+      text-align: center;
+    }
+
+    .stat-num {
+      font-size: 17px;
+      font-weight: 900;
+      color: var(--accent);
+    }
+
+    .stat-label {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-muted);
+    }
+
+    .primary-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 10px 14px;
+      border-radius: 11px;
+      background: var(--accent);
+      color: var(--accent-contrast);
+      font-size: 13px;
+      font-weight: 800;
+      width: 100%;
+    }
+
+    .secondary-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 9px 12px;
+      border-radius: 11px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .detail-overlay {
+      position: fixed;
+      inset: 0;
+      max-width: 720px;
+      margin: 0 auto;
+      background: var(--bg);
+      z-index: 60;
+      display: flex;
+      flex-direction: column;
+      transform: translateX(100%);
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+      visibility: hidden;
+    }
+
+    .detail-overlay.open {
+      transform: translateX(0);
+      visibility: visible;
+    }
+
+    .detail-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: calc(var(--safe-top) + 8px) 12px 8px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .back-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: var(--surface-alt);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+
+    .detail-title-wrap {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .detail-dest {
+      font-size: 15px;
+      font-weight: 800;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .detail-meta {
+      font-size: 11px;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 2px;
+    }
+
+    .map-pane {
+      position: relative;
+      width: 100%;
+      height: 34vh;
+      min-height: 120px;
+      max-height: 62vh;
+      flex-shrink: 0;
+      background: var(--surface-alt);
+    }
+
+    #routeMap {
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+    }
+
+    .osm-dark-filter .leaflet-tile-pane {
+      filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(90%);
+    }
+
+    .map-drag-handle {
+      height: 20px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: ns-resize;
+      touch-action: none;
+      flex-shrink: 0;
+    }
+
+    .map-drag-pill {
+      width: 44px;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--text-muted);
+      opacity: 0.45;
+    }
+
+    .journey-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      background: var(--accent-soft);
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+
+    .journey-banner.visible { display: flex; }
+
+    .stops-scroll {
+      flex: 1;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: 8px 10px calc(20px + var(--safe-bottom));
+    }
+
+    .stop-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      margin-bottom: 7px;
+      overflow: hidden;
+      transition: border-color 0.15s;
+    }
+
+    .stop-card.expanded {
+      border-color: var(--accent);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .stop-card.boarding {
+      border-color: var(--success);
+      box-shadow: 0 0 0 1px var(--success);
+    }
+
+    .stop-card.alighting {
+      border-color: var(--danger);
+      box-shadow: 0 0 0 1px var(--danger);
+    }
+
+    .stop-row-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 11px 12px;
+      text-align: left;
+    }
+
+    .stop-seq-dot {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--surface-alt);
+      color: var(--text-muted);
+      font-size: 12px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .stop-card.expanded .stop-seq-dot {
+      background: var(--accent);
+      color: var(--accent-contrast);
+    }
+
+    .stop-card.boarding .stop-seq-dot {
+      background: var(--success);
+      color: #ffffff;
+    }
+
+    .stop-card.alighting .stop-seq-dot {
+      background: var(--danger);
+      color: #ffffff;
+    }
+
+    .stop-name-col {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .stop-name-main {
+      font-size: 14px;
+      font-weight: 800;
+      line-height: 1.25;
+    }
+
+    .stop-name-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: 2px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .stop-fare-badge {
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    .stop-expanded-panel {
+      display: none;
+      padding: 0 12px 12px;
+      border-top: 1px dashed var(--border);
+    }
+
+    .stop-card.expanded .stop-expanded-panel { display: block; }
+
+    .eta-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 10px 0;
+    }
+
+    .eta-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: 10px;
+      background: var(--surface-alt);
+      font-size: 13px;
+    }
+
+    .eta-row-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
+    .eta-row-time {
+      font-size: 15px;
+      font-weight: 900;
+      color: var(--accent);
+      white-space: nowrap;
+    }
+
+    .eta-row-time.arriving { color: var(--success); }
+
+    .stop-tools {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-top: 4px;
+    }
+
+    .stop-tool-btn {
+      padding: 8px 6px;
+      border-radius: 10px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      font-size: 11px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      text-align: center;
+    }
+
+    .stop-tool-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .stop-header-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 8px;
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      backdrop-filter: blur(4px);
+      z-index: 90;
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+    }
+
+    .modal-backdrop.open { display: flex; }
+
+    .modal-sheet {
+      width: 100%;
+      max-width: 720px;
+      max-height: 82vh;
+      background: var(--surface);
+      border-radius: 20px 20px 0 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      padding-bottom: var(--safe-bottom);
+      box-shadow: var(--shadow-md);
+    }
+
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      font-size: 16px;
+      font-weight: 800;
+    }
+
+    .modal-body {
+      padding: 14px 16px;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .headway-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    .headway-table th, .headway-table td {
+      padding: 9px 8px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+    }
+
+    .headway-table th {
+      color: var(--text-muted);
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 42px 20px;
+      color: var(--text-muted);
+    }
+
+    .empty-icon {
+      font-size: 38px;
+      margin-bottom: 10px;
+    }
+
+    .empty-title {
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--text);
+      margin-bottom: 5px;
+    }
+
+    .empty-desc {
+      font-size: 13px;
+      line-height: 1.5;
+      margin-bottom: 14px;
+    }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(var(--tabbar-height) + var(--safe-bottom) + 14px);
+      transform: translateX(-50%) translateY(20px);
+      background: rgba(15, 23, 42, 0.92);
+      color: #ffffff;
+      padding: 9px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 700;
+      z-index: 120;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s, transform 0.2s;
+      white-space: nowrap;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .section-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 12px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    .backup-textarea {
+      width: 100%;
+      min-height: 86px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      padding: 10px;
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      resize: vertical;
+      margin: 8px 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <div id="updateBanner" class="top-banner update-banner">
+      <span id="updateBannerText">發現新版本，隨時可以更新</span>
+      <div class="banner-actions">
+        <button id="reloadAppBtn" class="banner-btn">立即更新</button>
+        <button id="dismissUpdateBtn" class="banner-close" aria-label="Close">✕</button>
+      </div>
+    </div>
+
+    <div id="installBanner" class="top-banner install-banner">
+      <span id="installBannerText">加入主畫面，秒開查香港實時巴士</span>
+      <div class="banner-actions">
+        <button id="openInstallGuideBtn" class="banner-btn">點樣加？</button>
+        <button id="dismissInstallBtn" class="banner-close" aria-label="Close">✕</button>
+      </div>
+    </div>
+
+    <header class="app-header">
+      <div class="brand-group">
+        <img id="brandIconImg" class="brand-icon" alt="HKBus" />
+        <div>
+          <div class="brand-title">HKBus</div>
+          <div class="brand-sub" id="brandSub">香港實時巴士</div>
+        </div>
+      </div>
+      <div class="header-controls">
+        <button id="etaModeToggleBtn" class="pill-btn"></button>
+        <button id="langToggleBtn" class="pill-btn"></button>
+      </div>
+    </header>
+
+    <main class="main-viewport">
+      <section id="tabNearby" class="tab-page active">
+        <div id="nearbyPullIndicator" class="pull-indicator"></div>
+        <div class="chip-row" id="nearbyFilterRow"></div>
+        <div class="section-toolbar">
+          <span id="nearbyStatusText">定位中...</span>
+          <button id="nearbyRefreshBtn" class="pill-btn" style="height:26px;font-size:11px;">↻ 刷新</button>
+        </div>
+        <div id="nearbyScroll" class="scroll-area">
+          <div id="nearbyList" class="card-list"></div>
+        </div>
+      </section>
+
+      <section id="tabRoutes" class="tab-page">
+        <div class="chip-row" id="routesFilterRow"></div>
+        <div class="search-bar-wrap">
+          <div class="search-input-box">
+            <span style="opacity:0.55">🔍</span>
+            <input id="routeSearchInput" type="text" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" readonly />
+            <button id="clearSearchBtn" class="search-clear-btn" aria-label="Clear">✕</button>
+          </div>
+          <button id="textSearchToggleBtn" class="icon-action-btn">🔤 文字</button>
+          <button id="numpadToggleBtn" class="icon-action-btn">⌨️</button>
+        </div>
+        <div id="routesScroll" class="scroll-area">
+          <div id="routesList" class="card-list"></div>
+        </div>
+        <div id="numpadContainer" class="numpad-container">
+          <div class="numpad-layout">
+            <div class="numpad-digits" id="numpadDigits"></div>
+            <div class="numpad-letters" id="numpadLetters"></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="tabSaved" class="tab-page">
+        <div id="savedPullIndicator" class="pull-indicator"></div>
+        <div class="chip-row" id="savedGroupRow"></div>
+        <div class="section-toolbar">
+          <span id="savedStatusText">收藏清單</span>
+          <div style="display:flex;gap:6px;">
+            <button id="savedRefreshBtn" class="pill-btn" style="height:26px;font-size:11px;">↻ 刷新</button>
+            <button id="savedEditToggleBtn" class="pill-btn" style="height:26px;font-size:11px;">編輯</button>
+          </div>
+        </div>
+        <div id="savedScroll" class="scroll-area">
+          <div id="savedList" class="card-list"></div>
+        </div>
+      </section>
+
+      <section id="tabSettings" class="tab-page">
+        <div class="scroll-area" id="settingsScroll"></div>
+      </section>
+    </main>
+
+    <nav class="tab-bar">
+      <button class="tab-btn active" data-tab="nearby">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 21s-6-5.33-6-10a6 6 0 1 1 12 0c0 4.67-6 10-6 10z"></path>
+          <circle cx="12" cy="11" r="2.2"></circle>
+        </svg>
+        <span data-i18n="tabNearby">附近</span>
+      </button>
+      <button class="tab-btn" data-tab="routes">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4" y="3" width="16" height="15" rx="3"></rect>
+          <path d="M4 11h16"></path>
+          <circle cx="8" cy="15" r="1"></circle>
+          <circle cx="16" cy="15" r="1"></circle>
+          <path d="M6 18v2M18 18v2"></path>
+        </svg>
+        <span data-i18n="tabRoutes">路線</span>
+      </button>
+      <button class="tab-btn" data-tab="saved">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="12 3 15.1 9.26 22 10.27 17 15.14 18.18 22 12 18.77 5.82 22 7 15.14 2 10.27 8.9 9.26 12 3"></polygon>
+        </svg>
+        <span data-i18n="tabSaved">收藏</span>
+      </button>
+      <button class="tab-btn" data-tab="settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+        <span data-i18n="tabSettings">設定</span>
+      </button>
+    </nav>
+  </div>
+
+  <div id="detailOverlay" class="detail-overlay">
+    <div class="detail-header">
+      <button id="detailBackBtn" class="back-btn" aria-label="Back">←</button>
+      <div id="detailRouteBadge" class="route-badge"></div>
+      <div class="detail-title-wrap">
+        <div id="detailDestText" class="detail-dest"></div>
+        <div id="detailMetaText" class="detail-meta"></div>
+      </div>
+      <button id="detailReverseBtn" class="pill-btn" title="反轉方向">⇄</button>
+      <button id="detailScheduleBtn" class="pill-btn" title="班次表">🗓️</button>
+    </div>
+    <div id="variantSwitcherRow" class="chip-row" style="display:none;"></div>
+    <div id="mapPane" class="map-pane">
+      <div id="routeMap"></div>
+    </div>
+    <div id="mapDragHandle" class="map-drag-handle" title="拖曳調整地圖高度">
+      <div class="map-drag-pill"></div>
+    </div>
+    <div id="journeyBanner" class="journey-banner">
+      <span id="journeyBannerText"></span>
+      <button id="clearJourneyBtn" class="pill-btn" style="height:24px;font-size:11px;">重設</button>
+    </div>
+    <div id="stopsScroll" class="stops-scroll"></div>
+  </div>
+
+  <div id="modalBackdrop" class="modal-backdrop">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <span id="modalTitle"></span>
+        <button id="modalCloseBtn" class="back-btn" style="width:32px;height:32px;font-size:15px;">✕</button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const KMB_API_BASE = "https://data.etabus.gov.hk/v1/transport/kmb";
+    const CTB_API_BASE = "https://rt.data.gov.hk/v2/transport/citybus";
+    const STORAGE_KEY_SETTINGS = "hkbus_settings_v1";
+    const STORAGE_KEY_SAVED = "hkbus_saved_v1";
+    const STORAGE_KEY_GROUPS = "hkbus_groups_v1";
+    const STORAGE_KEY_RECENT = "hkbus_recent_v1";
+    const STORAGE_KEY_INSTALL_DISMISS = "hkbus_install_dismissed_at";
+
+    const THEMES = [
+      { id: "indigo", color: "#4f46e5", tc: "經典靛藍", en: "Classic Indigo" },
+      { id: "kmb", color: "#dc2626", tc: "九巴經典紅", en: "KMB Red" },
+      { id: "ctb", color: "#d97706", tc: "城巴蜜蜂黃", en: "Citybus Gold" },
+      { id: "nt", color: "#059669", tc: "新界森綠", en: "NT Forest" },
+      { id: "harbour", color: "#0284c7", tc: "維港天藍", en: "Harbour Blue" },
+      { id: "lavender", color: "#7c3aed", tc: "薰衣草紫", en: "Lavender" },
+      { id: "mono", color: "#18181b", tc: "極簡黑白", en: "Minimal Mono" }
+    ];
+
+    const STRINGS = {
+      tc: {
+        subtitle: "香港實時巴士",
+        tabNearby: "附近",
+        tabRoutes: "路線",
+        tabSaved: "收藏",
+        tabSettings: "設定",
+        etaBoth: "倒數+時間",
+        etaMin: "只睇倒數",
+        etaClock: "只睇時間",
+        filterAll: "全部",
+        filterKmbLwb: "九巴·龍運",
+        filterCtb: "城巴",
+        filterJoint: "聯營",
+        filterRecent: "最近瀏覽",
+        to: "往",
+        from: "由",
+        kmb: "九巴",
+        lwb: "龍運",
+        ctb: "城巴",
+        joint: "聯營",
+        special: "含特別班次",
+        circular: "循環線",
+        pole: "站柱",
+        fare: "車費",
+        twoWayHint: "雙向分段",
+        live: "實時",
+        scheduled: "原定",
+        arriving: "即將到達",
+        min: "分鐘",
+        noEta: "暫無班次",
+        loadingEta: "載入實時到站...",
+        searchNumpadPlaceholder: "點選下方鍵盤輸入路線號碼",
+        searchTextPlaceholder: "輸入中文／英文地點或號碼（如 旺角、機場）",
+        textModeBtn: "文字",
+        numpadModeBtn: "數字",
+        pullToRefresh: "下拉更新實時班次",
+        releaseToRefresh: "放手即刻更新",
+        refreshing: "更新中...",
+        refresh: "刷新",
+        edit: "編輯",
+        done: "完成",
+        delete: "刪除",
+        savedEmptyTitle: "未有收藏車站",
+        savedEmptyDesc: "打開任何路線並展開車站，撳「★ 收藏」就可以喺度一眼睇晒返工放工車。",
+        nearbyEmptyTitle: "附近暫時搵唔到車站",
+        nearbyEmptyDesc: "可以喺設定加大搜尋半徑，或者撳刷新重新定位。",
+        nearbyNeedLocTitle: "需要位置權限",
+        nearbyNeedLocDesc: "請允許定位權限以自動顯示身邊巴士站嘅實時到站時間。",
+        retryLoc: "重新定位",
+        nearbyFound: "身邊 {r}m 內搵到 {s} 個車站 · {c} 條路線",
+        routesEmpty: "搵唔到符合條件嘅路線",
+        toolJourney: "預算車程",
+        toolSameStop: "同站路線",
+        toolMaps: "步行導航",
+        selectAlightHint: "請點選下方落車站以計算預算車程",
+        journeyResult: "共 {stops} 個站 · 預算約 {mins} 分鐘 · 預計 {time} 落車",
+        reset: "重設",
+        saveStop: "收藏此站",
+        savedStop: "已收藏",
+        addGroup: "+ 分組",
+        groupPrompt: "輸入新分組名稱（例如：返工、放工、屋企）",
+        variantMain: "常規班次",
+        variantSpecial: "特別班次",
+        scheduleTitle: "班次與車費",
+        weekday: "平日 (一至五)",
+        saturday: "星期六",
+        holiday: "星期日及公眾假期",
+        noHeadway: "運輸署未提供此日班距資料，請參考實時到站。",
+        everyMin: "每 {m} 分鐘",
+        timePeriod: "時段",
+        headwayCol: "班次",
+        journeyTimeEst: "官方參考全程車程：約 {m} 分鐘",
+        sameStopTitle: "同站其他路線",
+        settingsTheme: "介面配色與外觀",
+        appearanceMode: "深淺色模式",
+        modeSystem: "跟隨系統",
+        modeLight: "淺色",
+        modeDark: "深色",
+        settingsCommute: "香港通勤偏好",
+        mergeJointLabel: "聯營線自動合併班次",
+        mergeJointDesc: "開啟後 104、112、681、968 等九巴＋城巴實時班次合流排序",
+        nearbyRadiusLabel: "附近車站搜尋半徑",
+        osmDarkLabel: "OpenStreetMap 夜間濾鏡",
+        osmDarkDesc: "深色模式下自動反色柔化地圖底圖",
+        settingsDb: "資料庫與版本狀態",
+        dbUpdated: "最後同步時間",
+        appVersion: "App 版本",
+        checkUpdate: "檢查更新",
+        upToDate: "已經係最新版本",
+        newVersionFound: "發現新版本 {v}，隨時可以更新",
+        settingsBackup: "收藏備份與還原",
+        copyBackup: "複製備份碼",
+        restoreBackup: "貼上還原",
+        backupCopied: "已複製備份碼",
+        restoreSuccess: "已成功還原收藏清單",
+        restoreInvalid: "備份碼格式無效",
+        installGuideBtn: "加入主畫面教學",
+        installBannerText: "加入主畫面，秒開查香港實時巴士",
+        installGuideTitle: "加入手機主畫面（PWA）",
+        installGuideHtml: "<p style='line-height:1.65;margin-top:0'><b>iPhone / iPad (Safari)：</b><br>1. 點擊底部工具列嘅「分享」圖示（方框向上箭嘴）。<br>2. 向下滑動並選擇「加入主畫面」。<br>3. 點擊右上角「加入」，即可全螢幕秒開 HKBus。</p><p style='line-height:1.65;margin-bottom:0'><b>Android (Chrome)：</b><br>1. 點擊右上角「⋮」選單。<br>2. 選擇「安裝應用程式」或「加到主畫面」。</p>",
+        kmbCount: "九巴/龍運",
+        ctbCount: "城巴",
+        jointCount: "聯營線",
+        reverseUnavailable: "此路線為單向或循環線"
+      },
+      en: {
+        subtitle: "HK Real-Time Bus",
+        tabNearby: "Nearby",
+        tabRoutes: "Routes",
+        tabSaved: "Saved",
+        tabSettings: "Settings",
+        etaBoth: "Min + Time",
+        etaMin: "Min Only",
+        etaClock: "Time Only",
+        filterAll: "All",
+        filterKmbLwb: "KMB / LWB",
+        filterCtb: "Citybus",
+        filterJoint: "Joint",
+        filterRecent: "Recent",
+        to: "To",
+        from: "From",
+        kmb: "KMB",
+        lwb: "LWB",
+        ctb: "CTB",
+        joint: "Joint",
+        special: "Special Trips",
+        circular: "Circular",
+        pole: "Pole",
+        fare: "Fare",
+        twoWayHint: "2-Way Section",
+        live: "Live",
+        scheduled: "Scheduled",
+        arriving: "Arriving",
+        min: "min",
+        noEta: "No ETA",
+        loadingEta: "Loading live ETA...",
+        searchNumpadPlaceholder: "Tap keypad below for route number",
+        searchTextPlaceholder: "Search place or route (e.g. Mong Kok, Airport)",
+        textModeBtn: "Text",
+        numpadModeBtn: "Keys",
+        pullToRefresh: "Pull down to refresh ETAs",
+        releaseToRefresh: "Release to refresh",
+        refreshing: "Refreshing...",
+        refresh: "Refresh",
+        edit: "Edit",
+        done: "Done",
+        delete: "Delete",
+        savedEmptyTitle: "No saved stops yet",
+        savedEmptyDesc: "Open any route, expand a stop, and tap ★ Save to track your daily buses at a glance.",
+        nearbyEmptyTitle: "No bus stops found nearby",
+        nearbyEmptyDesc: "Try increasing the search radius in Settings or tap Refresh.",
+        nearbyNeedLocTitle: "Location required",
+        nearbyNeedLocDesc: "Allow location access to display real-time ETAs for stops around you.",
+        retryLoc: "Locate Again",
+        nearbyFound: "{s} stops · {c} routes within {r}m",
+        routesEmpty: "No matching routes found",
+        toolJourney: "Trip Est.",
+        toolSameStop: "Same Stop",
+        toolMaps: "Walk Map",
+        selectAlightHint: "Tap a downstream stop below to estimate journey time",
+        journeyResult: "{stops} stops · Est. {mins} min · Alight ~{time}",
+        reset: "Reset",
+        saveStop: "Save Stop",
+        savedStop: "Saved",
+        addGroup: "+ Group",
+        groupPrompt: "New group name (e.g. Work, Home)",
+        variantMain: "Regular",
+        variantSpecial: "Special",
+        scheduleTitle: "Headways & Fares",
+        weekday: "Mon – Fri",
+        saturday: "Saturday",
+        holiday: "Sun & Public Holidays",
+        noHeadway: "No official headway schedule for this day. Please refer to live ETA.",
+        everyMin: "Every {m} min",
+        timePeriod: "Period",
+        headwayCol: "Frequency",
+        journeyTimeEst: "Official full journey time: ~{m} min",
+        sameStopTitle: "Other Routes at This Stop",
+        settingsTheme: "Theme & Appearance",
+        appearanceMode: "Appearance",
+        modeSystem: "System",
+        modeLight: "Light",
+        modeDark: "Dark",
+        settingsCommute: "Commute Preferences",
+        mergeJointLabel: "Merge Joint-Route ETAs",
+        mergeJointDesc: "Combine and sort KMB + Citybus arrivals on joint routes (e.g. 104, 112, 681, 968)",
+        nearbyRadiusLabel: "Nearby Search Radius",
+        osmDarkLabel: "OpenStreetMap Night Filter",
+        osmDarkDesc: "Softly invert map tiles when using dark mode",
+        settingsDb: "Database & Version",
+        dbUpdated: "Last Data Sync",
+        appVersion: "App Version",
+        checkUpdate: "Check for Updates",
+        upToDate: "Already on the latest version",
+        newVersionFound: "New version {v} available",
+        settingsBackup: "Saved List Backup & Restore",
+        copyBackup: "Copy Backup Code",
+        restoreBackup: "Restore Code",
+        backupCopied: "Backup code copied",
+        restoreSuccess: "Saved list restored",
+        restoreInvalid: "Invalid backup code",
+        installGuideBtn: "Add to Home Screen Guide",
+        installBannerText: "Add to Home Screen for instant HK bus access",
+        installGuideTitle: "Add to Home Screen (PWA)",
+        installGuideHtml: "<p style='line-height:1.65;margin-top:0'><b>iPhone / iPad (Safari):</b><br>1. Tap the Share button at the bottom bar.<br>2. Scroll down and select 'Add to Home Screen'.<br>3. Tap 'Add' to launch HKBus full-screen.</p><p style='line-height:1.65;margin-bottom:0'><b>Android (Chrome):</b><br>1. Tap the '⋮' menu in the top right.<br>2. Choose 'Install app' or 'Add to Home screen'.</p>",
+        kmbCount: "KMB / LWB",
+        ctbCount: "Citybus",
+        jointCount: "Joint",
+        reverseUnavailable: "One-way or circular route"
+      }
+    };
+
+    const appState = {
+      settings: {
+        theme: "indigo",
+        mode: "system",
+        lang: "tc",
+        etaMode: "both",
+        mergeJoint: true,
+        nearbyRadius: 500,
+        osmDarkFilter: true
+      },
+      activeTab: "nearby",
+      meta: null,
+      appVersion: null,
+      routesSummary: [],
+      stopsCompact: [],
+      stopRoutesMap: {},
+      routeDetailCache: new Map(),
+      etaMemoryCache: new Map(),
+      kmbStopBatchCache: new Map(),
+      routePrefixIndex: null,
+      routesFilter: "all",
+      nearbyFilter: "all",
+      searchQuery: "",
+      textSearchMode: false,
+      numpadCollapsed: false,
+      recentRouteIds: [],
+      savedItems: [],
+      savedGroups: ["返工", "放工", "屋企"],
+      activeSavedGroup: "ALL",
+      savedEditMode: false,
+      userLocation: null,
+      nearbyEntries: [],
+      nearbyObserver: null,
+      detail: {
+        open: false,
+        routeFile: null,
+        routeDoc: null,
+        bound: "O",
+        variantIndex: 0,
+        expandedSeq: null,
+        boardingIndex: null,
+        alightingIndex: null,
+        selectingAlight: false,
+        map: null,
+        polylineLayer: null,
+        highlightLayer: null,
+        markersLayer: null
+      }
+    };
+
+    class RoutePrefixIndex {
+      constructor(routeCodes) {
+        this.root = {};
+        const uniqueCodes = new Set(routeCodes);
+        for (const code of uniqueCodes) {
+          let node = this.root;
+          for (const ch of code.toUpperCase()) {
+            if (!node[ch]) node[ch] = {};
+            node = node[ch];
+          }
+        }
+      }
+
+      getNextValidChars(prefix) {
+        let node = this.root;
+        for (const ch of (prefix || "").toUpperCase()) {
+          node = node[ch];
+          if (!node) return new Set();
+        }
+        return new Set(Object.keys(node));
+      }
+    }
+
+    class RequestPool {
+      constructor(maxConcurrency) {
+        this.maxConcurrency = maxConcurrency;
+        this.running = 0;
+        this.queue = [];
+      }
+
+      run(taskFn) {
+        return new Promise((resolve, reject) => {
+          this.queue.push({ taskFn, resolve, reject });
+          this.drain();
+        });
+      }
+
+      drain() {
+        while (this.running < this.maxConcurrency && this.queue.length > 0) {
+          const item = this.queue.shift();
+          this.running += 1;
+          Promise.resolve()
+            .then(item.taskFn)
+            .then(item.resolve, item.reject)
+            .finally(() => {
+              this.running -= 1;
+              this.drain();
+            });
+        }
+      }
+    }
+
+    const etaRequestPool = new RequestPool(6);
+
+    function t(key, vars = {}) {
+      const dict = STRINGS[appState.settings.lang] || STRINGS.tc;
+      let text = dict[key] || STRINGS.tc[key] || key;
+      for (const [k, v] of Object.entries(vars)) {
+        text = text.replace(`{${k}}`, String(v));
+      }
+      return text;
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function buildMinimalistHkBusSvgDataUri() {
+      const svg = `
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+          <defs>
+            <linearGradient id="hkGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#e11d48"/>
+              <stop offset="55%" stop-color="#dc2626"/>
+              <stop offset="100%" stop-color="#f59e0b"/>
+            </linearGradient>
+          </defs>
+          <rect width="512" height="512" rx="116" fill="url(#hkGrad)"/>
+          <path d="M356 106a92 92 0 0 1 56 56" fill="none" stroke="#ffffff" stroke-width="22" stroke-linecap="round" opacity="0.92"/>
+          <path d="M336 146a54 54 0 0 1 34 34" fill="none" stroke="#fde047" stroke-width="22" stroke-linecap="round"/>
+          <rect x="116" y="136" width="248" height="252" rx="44" fill="#ffffff"/>
+          <rect x="148" y="168" width="184" height="62" rx="14" fill="#1e293b"/>
+          <rect x="148" y="248" width="184" height="56" rx="14" fill="#0f172a"/>
+          <circle cx="174" cy="346" r="18" fill="#dc2626"/>
+          <circle cx="306" cy="346" r="18" fill="#dc2626"/>
+          <rect x="214" y="338" width="52" height="16" rx="8" fill="#cbd5e1"/>
+          <rect x="146" y="388" width="42" height="28" rx="12" fill="#ffffff"/>
+          <rect x="292" y="388" width="42" height="28" rx="12" fill="#ffffff"/>
+        </svg>
+      `.trim();
+      return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+    }
+
+    function setupPwaIdentity() {
+      const iconUri = buildMinimalistHkBusSvgDataUri();
+      document.getElementById("brandIconImg").src = iconUri;
+
+      const favLink = document.createElement("link");
+      favLink.rel = "icon";
+      favLink.type = "image/svg+xml";
+      favLink.href = iconUri;
+      document.head.appendChild(favLink);
+
+      const appleIcon = document.createElement("link");
+      appleIcon.rel = "apple-touch-icon";
+      appleIcon.href = iconUri;
+      document.head.appendChild(appleIcon);
+
+      const manifest = {
+        name: "HKBus — 香港實時巴士",
+        short_name: "HKBus",
+        start_url: "./",
+        display: "standalone",
+        background_color: "#0b1120",
+        theme_color: "#dc2626",
+        icons: [{ src: iconUri, sizes: "512x512", type: "image/svg+xml", purpose: "any maskable" }]
+      };
+      const manifestBlob = new Blob([JSON.stringify(manifest)], { type: "application/manifest+json" });
+      const manifestLink = document.createElement("link");
+      manifestLink.rel = "manifest";
+      manifestLink.href = URL.createObjectURL(manifestBlob);
+      document.head.appendChild(manifestLink);
+    }
+
+    function loadPersistedState() {
+      try {
+        const rawSettings = JSON.parse(localStorage.getItem(STORAGE_KEY_SETTINGS) || "{}");
+        Object.assign(appState.settings, rawSettings);
+      } catch (_) {}
+      try {
+        const rawSaved = JSON.parse(localStorage.getItem(STORAGE_KEY_SAVED) || "[]");
+        if (Array.isArray(rawSaved)) appState.savedItems = rawSaved;
+      } catch (_) {}
+      try {
+        const rawGroups = JSON.parse(localStorage.getItem(STORAGE_KEY_GROUPS) || "null");
+        if (Array.isArray(rawGroups) && rawGroups.length > 0) appState.savedGroups = rawGroups;
+      } catch (_) {}
+      try {
+        const rawRecent = JSON.parse(localStorage.getItem(STORAGE_KEY_RECENT) || "[]");
+        if (Array.isArray(rawRecent)) appState.recentRouteIds = rawRecent;
+      } catch (_) {}
+    }
+
+    function persistSettings() {
+      localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(appState.settings));
+    }
+
+    function persistSaved() {
+      localStorage.setItem(STORAGE_KEY_SAVED, JSON.stringify(appState.savedItems));
+      localStorage.setItem(STORAGE_KEY_GROUPS, JSON.stringify(appState.savedGroups));
+    }
+
+    function persistRecent() {
+      localStorage.setItem(STORAGE_KEY_RECENT, JSON.stringify(appState.recentRouteIds.slice(0, 20)));
+    }
+
+    function resolveEffectiveDarkMode() {
+      if (appState.settings.mode === "dark") return true;
+      if (appState.settings.mode === "light") return false;
+      return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    }
+
+    function applyThemeAndLanguage() {
+      const isDark = resolveEffectiveDarkMode();
+      document.documentElement.setAttribute("data-theme", appState.settings.theme);
+      document.documentElement.setAttribute("data-mode", isDark ? "dark" : "light");
+      document.documentElement.lang = appState.settings.lang === "en" ? "en" : "zh-HK";
+
+      const themeObj = THEMES.find((item) => item.id === appState.settings.theme) || THEMES[0];
+      document.getElementById("metaThemeColor").setAttribute("content", isDark ? "#0b1120" : themeObj.color);
+
+      const mapPane = document.getElementById("mapPane");
+      mapPane.classList.toggle("osm-dark-filter", isDark && appState.settings.osmDarkFilter);
+
+      document.getElementById("brandSub").textContent = t("subtitle");
+      document.getElementById("langToggleBtn").textContent = appState.settings.lang === "tc" ? "繁 / EN" : "EN / 繁";
+      const etaLabelMap = { both: t("etaBoth"), min: t("etaMin"), clock: t("etaClock") };
+      document.getElementById("etaModeToggleBtn").textContent = "⏱ " + etaLabelMap[appState.settings.etaMode];
+
+      document.querySelectorAll("[data-i18n]").forEach((el) => {
+        el.textContent = t(el.getAttribute("data-i18n"));
+      });
+      document.getElementById("installBannerText").textContent = t("installBannerText");
+      document.getElementById("nearbyRefreshBtn").textContent = "↻ " + t("refresh");
+      document.getElementById("savedRefreshBtn").textContent = "↻ " + t("refresh");
+      document.getElementById("savedEditToggleBtn").textContent = appState.savedEditMode ? t("done") : t("edit");
+      document.getElementById("clearJourneyBtn").textContent = t("reset");
+
+      updateSearchInputModeUi();
+      renderNearbyFilterChips();
+      renderRoutesFilterChips();
+      renderRoutesList();
+      renderSavedGroupChips();
+      renderSavedList();
+      renderSettingsPage();
+      if (appState.detail.open) {
+        renderDetailHeaderAndVariants();
+        renderDetailStops();
+      }
+    }
+
+    let toastTimer = null;
+    function showToast(message) {
+      const el = document.getElementById("toast");
+      el.textContent = message;
+      el.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+    }
+
+    function maybeShowInstallBanner() {
+      const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+      const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+      if (isStandalone || !isMobile) return;
+      const dismissedAt = Number(localStorage.getItem(STORAGE_KEY_INSTALL_DISMISS) || "0");
+      if (Date.now() - dismissedAt < 24 * 60 * 60 * 1000) return;
+      document.getElementById("installBanner").classList.add("visible");
+    }
+
+    async function checkVersionUpdate(manual = false) {
+      try {
+        const resp = await fetch(`version.json?t=${Date.now()}`, { cache: "no-store" });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (!appState.appVersion) {
+          appState.appVersion = data;
+          renderSettingsPage();
+          return;
+        }
+        if (data.version && data.version !== appState.appVersion.version) {
+          document.getElementById("updateBannerText").textContent = t("newVersionFound", { v: data.version });
+          document.getElementById("updateBanner").classList.add("visible");
+        } else if (manual) {
+          showToast(t("upToDate"));
+        }
+      } catch (_) {}
+    }
+
+    function getBadgeClass(co) {
+      if (co === "ctb") return "co-ctb";
+      if (co === "lwb") return "co-lwb";
+      if (co === "lwb+ctb") return "co-lwb-joint";
+      if (co.includes("+")) return "co-joint";
+      return "co-kmb";
+    }
+
+    function formatOperatorLabel(co) {
+      if (co === "kmb+ctb") return `${t("kmb")} + ${t("ctb")}`;
+      if (co === "lwb+ctb") return `${t("lwb")} + ${t("ctb")}`;
+      if (co === "lwb") return t("lwb");
+      if (co === "ctb") return t("ctb");
+      return t("kmb");
+    }
+
+    function haversineMeters(lat1, lng1, lat2, lng2) {
+      const r = 6371000;
+      const toRad = (deg) => (deg * Math.PI) / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLng = toRad(lng2 - lng1);
+      const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+      return 2 * r * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function formatEtaDisplay(isoString) {
+      if (!isoString) return { text: t("noEta"), mins: null, clock: "", arriving: false };
+      const target = new Date(isoString);
+      if (Number.isNaN(target.getTime())) return { text: t("noEta"), mins: null, clock: "", arriving: false };
+      const diffMs = target.getTime() - Date.now();
+      const mins = Math.max(0, Math.round(diffMs / 60000));
+      const hh = String(target.getHours()).padStart(2, "0");
+      const mm = String(target.getMinutes()).padStart(2, "0");
+      const clock = `${hh}:${mm}`;
+      const arriving = mins <= 1;
+      const minText = arriving ? t("arriving") : `${mins} ${t("min")}`;
+
+      if (appState.settings.etaMode === "min") {
+        return { text: minText, mins, clock, arriving };
+      }
+      if (appState.settings.etaMode === "clock") {
+        return { text: clock, mins, clock, arriving };
+      }
+      return { text: `${minText} (${clock})`, mins, clock, arriving };
+    }
+
+    function isScheduledRemark(rmkTc, rmkEn) {
+      return (rmkTc || "").includes("原定") || (rmkEn || "").toLowerCase().includes("scheduled");
+    }
+
+    async function fetchKmbStopBatchEta(stopId, force = false) {
+      const cached = appState.kmbStopBatchCache.get(stopId);
+      if (!force && cached && Date.now() - cached.fetchedAt < 20000) {
+        return cached.data;
+      }
+      const data = await etaRequestPool.run(async () => {
+        const resp = await fetch(`${KMB_API_BASE}/stop-eta/${encodeURIComponent(stopId)}`);
+        if (!resp.ok) return [];
+        const json = await resp.json();
+        return Array.isArray(json.data) ? json.data : [];
+      });
+      appState.kmbStopBatchCache.set(stopId, { fetchedAt: Date.now(), data });
+      return data;
+    }
+
+    async function fetchKmbRouteStopEta(stopId, route, serviceType, bound, kmbSeq, operatorTag = "kmb", force = false) {
+      const cacheKey = `kmb|${stopId}|${route}|${serviceType}|${bound}|${kmbSeq}`;
+      const cached = appState.etaMemoryCache.get(cacheKey);
+      if (!force && cached && Date.now() - cached.fetchedAt < 20000) {
+        return cached.items;
+      }
+      const rows = await etaRequestPool.run(async () => {
+        const resp = await fetch(
+          `${KMB_API_BASE}/eta/${encodeURIComponent(stopId)}/${encodeURIComponent(route)}/${encodeURIComponent(serviceType)}`
+        );
+        if (!resp.ok) return [];
+        const json = await resp.json();
+        return Array.isArray(json.data) ? json.data : [];
+      });
+      const filtered = rows
+        .filter((r) => (!bound || r.dir === bound) && (!kmbSeq || Number(r.seq) === Number(kmbSeq)))
+        .map((r) => ({
+          co: operatorTag,
+          eta: r.eta || null,
+          ts: r.eta ? new Date(r.eta).getTime() : Number.MAX_SAFE_INTEGER,
+          rmkTc: (r.rmk_tc || "").trim(),
+          rmkEn: (r.rmk_en || "").trim(),
+          scheduled: isScheduledRemark(r.rmk_tc, r.rmk_en)
+        }))
+        .filter((item) => item.eta || item.rmkTc || item.rmkEn);
+
+      appState.etaMemoryCache.set(cacheKey, { fetchedAt: Date.now(), items: filtered });
+      return filtered;
+    }
+
+    async function fetchCtbRouteStopEta(stopId, route, ctbBound, ctbSeq, force = false) {
+      const cacheKey = `ctb|${stopId}|${route}|${ctbBound}|${ctbSeq}`;
+      const cached = appState.etaMemoryCache.get(cacheKey);
+      if (!force && cached && Date.now() - cached.fetchedAt < 20000) {
+        return cached.items;
+      }
+      const rows = await etaRequestPool.run(async () => {
+        const resp = await fetch(`${CTB_API_BASE}/eta/CTB/${encodeURIComponent(stopId)}/${encodeURIComponent(route)}`);
+        if (!resp.ok) return [];
+        const json = await resp.json();
+        return Array.isArray(json.data) ? json.data : [];
+      });
+      let matched = rows.filter((r) => (!ctbBound || r.dir === ctbBound) && (!ctbSeq || Number(r.seq) === Number(ctbSeq)));
+      if (matched.length === 0 && ctbBound) {
+        matched = rows.filter((r) => r.dir === ctbBound);
+      }
+      const filtered = matched
+        .map((r) => ({
+          co: "ctb",
+          eta: r.eta || null,
+          ts: r.eta ? new Date(r.eta).getTime() : Number.MAX_SAFE_INTEGER,
+          rmkTc: (r.rmk_tc || "").trim(),
+          rmkEn: (r.rmk_en || "").trim(),
+          scheduled: isScheduledRemark(r.rmk_tc, r.rmk_en)
+        }))
+        .filter((item) => item.eta || item.rmkTc || item.rmkEn);
+
+      appState.etaMemoryCache.set(cacheKey, { fetchedAt: Date.now(), items: filtered });
+      return filtered;
+    }
+
+    async function fetchCombinedStopEtas({ route, co, bound, ctbBound, serviceType, kmbStopId, kmbSeq, ctbStopId, ctbSeq }, force = false) {
+      const tasks = [];
+      const primaryKmbTag = co.startsWith("lwb") ? "lwb" : "kmb";
+      const shouldMerge = appState.settings.mergeJoint || !kmbStopId || !ctbStopId;
+
+      if (kmbStopId) {
+        tasks.push(fetchKmbRouteStopEta(kmbStopId, route, serviceType || "1", bound, kmbSeq, primaryKmbTag, force));
+      }
+      if (ctbStopId && shouldMerge) {
+        tasks.push(fetchCtbRouteStopEta(ctbStopId, route, ctbBound || bound, ctbSeq, force));
+      }
+
+      const results = await Promise.all(tasks);
+      const merged = results.flat().filter((item) => item.ts === Number.MAX_SAFE_INTEGER || item.ts >= Date.now() - 90000);
+      merged.sort((a, b) => a.ts - b.ts);
+      return merged.slice(0, 6);
+    }
+
+    async function loadRouteDocument(routeFile) {
+      if (appState.routeDetailCache.has(routeFile)) {
+        return appState.routeDetailCache.get(routeFile);
+      }
+      const resp = await fetch(`data/routes/${encodeURIComponent(routeFile)}`);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const doc = await resp.json();
+      appState.routeDetailCache.set(routeFile, doc);
+      return doc;
+    }
+
+    function renderNearbyFilterChips() {
+      const filters = [
+        { id: "all", label: t("filterAll") },
+        { id: "kmb_lwb", label: t("filterKmbLwb") },
+        { id: "ctb", label: t("filterCtb") },
+        { id: "joint", label: t("filterJoint") }
+      ];
+      const row = document.getElementById("nearbyFilterRow");
+      row.innerHTML = filters
+        .map((f) => `<button class="chip ${appState.nearbyFilter === f.id ? "active" : ""}" data-nearby-filter="${f.id}">${escapeHtml(f.label)}</button>`)
+        .join("");
+      row.querySelectorAll("[data-nearby-filter]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          appState.nearbyFilter = btn.dataset.nearbyFilter;
+          renderNearbyFilterChips();
+          renderNearbyList();
+        });
+      });
+    }
+
+    function locateAndRefreshNearby(forceEta = false) {
+      const statusEl = document.getElementById("nearbyStatusText");
+      if (!navigator.geolocation) {
+        statusEl.textContent = t("nearbyNeedLocTitle");
+        renderNearbyList();
+        return;
+      }
+      statusEl.textContent = t("refreshing");
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          appState.userLocation = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+          computeNearbyEntries();
+          renderNearbyList(forceEta);
+        },
+        () => {
+          statusEl.textContent = t("nearbyNeedLocTitle");
+          renderNearbyList();
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
+      );
+    }
+
+    function computeNearbyEntries() {
+      if (!appState.userLocation || appState.stopsCompact.length === 0) {
+        appState.nearbyEntries = [];
+        return;
+      }
+      const { lat, lng } = appState.userLocation;
+      const maxDist = appState.settings.nearbyRadius;
+      const nearbyStops = [];
+
+      for (const stopTuple of appState.stopsCompact) {
+        const [stopId, opTag, nameTc, nameEn, poleCode, slat, slng] = stopTuple;
+        if (Math.abs(slat - lat) > 0.012 || Math.abs(slng - lng) > 0.014) continue;
+        const dist = haversineMeters(lat, lng, slat, slng);
+        if (dist <= maxDist) {
+          nearbyStops.push({ stopId, opTag, nameTc, nameEn, poleCode, lat: slat, lng: slng, dist: Math.round(dist) });
+        }
+      }
+      nearbyStops.sort((a, b) => a.dist - b.dist);
+
+      const dedupKeySet = new Set();
+      const entries = [];
+      for (const st of nearbyStops) {
+        const mappedRoutes = appState.stopRoutesMap[st.stopId] || [];
+        for (const rTuple of mappedRoutes) {
+          const [routeFile, routeCode, displayCo, bound, serviceType, seqNum, destTc, destEn, fareStr] = rTuple;
+          const dedupKey = `${routeFile}|${bound}|${destTc}`;
+          if (dedupKeySet.has(dedupKey)) continue;
+          dedupKeySet.add(dedupKey);
+          entries.push({
+            key: `${st.stopId}|${routeFile}|${bound}|${seqNum}`,
+            stopId: st.stopId,
+            opTag: st.opTag,
+            stopNameTc: st.nameTc,
+            stopNameEn: st.nameEn,
+            poleCode: st.poleCode,
+            dist: st.dist,
+            routeFile,
+            routeCode,
+            displayCo,
+            bound,
+            serviceType,
+            seqNum,
+            destTc,
+            destEn,
+            fareStr
+          });
+        }
+      }
+      appState.nearbyEntries = entries;
+    }
+
+    function matchesOperatorFilter(co, filterId) {
+      if (filterId === "all") return true;
+      if (filterId === "kmb_lwb") return co === "kmb" || co === "lwb" || co.includes("kmb") || co.includes("lwb");
+      if (filterId === "ctb") return co === "ctb" || co.includes("ctb");
+      if (filterId === "joint") return co.includes("+");
+      return true;
+    }
+
+    function renderNearbyList(forceEta = false) {
+      const container = document.getElementById("nearbyList");
+      const statusEl = document.getElementById("nearbyStatusText");
+
+      if (appState.nearbyObserver) {
+        appState.nearbyObserver.disconnect();
+      }
+
+      if (!appState.userLocation) {
+        container.innerHTML = `
+          <div class="empty-state">
+            <div class="empty-icon">📍</div>
+            <div class="empty-title">${escapeHtml(t("nearbyNeedLocTitle"))}</div>
+            <div class="empty-desc">${escapeHtml(t("nearbyNeedLocDesc"))}</div>
+            <button class="primary-btn" style="max-width:200px;" id="retryLocBtn">${escapeHtml(t("retryLoc"))}</button>
+          </div>
+        `;
+        document.getElementById("retryLocBtn")?.addEventListener("click", () => locateAndRefreshNearby(true));
+        return;
+      }
+
+      const filtered = appState.nearbyEntries.filter((e) => matchesOperatorFilter(e.displayCo, appState.nearbyFilter));
+      const uniqueStopsCount = new Set(filtered.map((e) => e.stopId)).size;
+      statusEl.textContent = t("nearbyFound", {
+        r: appState.settings.nearbyRadius,
+        s: uniqueStopsCount,
+        c: filtered.length
+      });
+
+      if (filtered.length === 0) {
+        container.innerHTML = `
+          <div class="empty-state">
+            <div class="empty-icon">🚏</div>
+            <div class="empty-title">${escapeHtml(t("nearbyEmptyTitle"))}</div>
+            <div class="empty-desc">${escapeHtml(t("nearbyEmptyDesc"))}</div>
+          </div>
+        `;
+        return;
+      }
+
+      const isEn = appState.settings.lang === "en";
+      container.innerHTML = filtered
+        .slice(0, 80)
+        .map((entry, idx) => {
+          const dest = isEn ? entry.destEn : entry.destTc;
+          const stopName = isEn ? entry.stopNameEn : entry.stopNameTc;
+          const poleHtml = entry.poleCode ? `<span class="mini-tag">${escapeHtml(entry.poleCode)}</span>` : "";
+          return `
+            <button class="route-card nearby-card" data-nearby-idx="${idx}">
+              <div class="route-badge ${getBadgeClass(entry.displayCo)}">${escapeHtml(entry.routeCode)}</div>
+              <div class="route-info">
+                <div class="route-dest-row">
+                  <span class="dest-prefix">${escapeHtml(t("to"))}</span>
+                  <span>${escapeHtml(dest)}</span>
+                </div>
+                <div class="route-sub-row">
+                  <span>${escapeHtml(stopName)}</span>
+                  ${poleHtml}
+                  <span class="mini-tag">${entry.dist}m</span>
+                </div>
+              </div>
+              <div class="eta-stack" id="nearbyEta_${idx}">
+                <span class="eta-primary empty">...</span>
+              </div>
+            </button>
+          `;
+        })
+        .join("");
+
+      const visibleSlice = filtered.slice(0, 80);
+      const loadedCards = new Set();
+
+      const loadNearbyCardEta = async (idx) => {
+        if (loadedCards.has(idx)) return;
+        loadedCards.add(idx);
+        const entry = visibleSlice[idx];
+        const targetEl = document.getElementById(`nearbyEta_${idx}`);
+        if (!entry || !targetEl) return;
+
+        try {
+          let etas = [];
+          if (entry.opTag === "kmb") {
+            const batchRows = await fetchKmbStopBatchEta(entry.stopId, forceEta);
+            etas = batchRows
+              .filter(
+                (r) =>
+                  r.route === entry.routeCode &&
+                  r.dir === entry.bound &&
+                  String(r.service_type) === String(entry.serviceType) &&
+                  Number(r.seq) === Number(entry.seqNum) &&
+                  r.eta
+              )
+              .map((r) => ({ eta: r.eta, ts: new Date(r.eta).getTime(), scheduled: isScheduledRemark(r.rmk_tc, r.rmk_en) }))
+              .filter((r) => r.ts >= Date.now() - 90000)
+              .sort((a, b) => a.ts - b.ts);
+          } else {
+            etas = await fetchCtbRouteStopEta(entry.stopId, entry.routeCode, entry.bound, entry.seqNum, forceEta);
+            etas = etas.filter((r) => r.eta);
+          }
+
+          if (etas.length === 0) {
+            targetEl.innerHTML = `<span class="eta-primary empty">${escapeHtml(t("noEta"))}</span>`;
+            return;
+          }
+          const first = formatEtaDisplay(etas[0].eta);
+          const second = etas[1] ? formatEtaDisplay(etas[1].eta) : null;
+          targetEl.innerHTML = `
+            <span class="eta-primary ${first.arriving ? "arriving" : ""}">${escapeHtml(first.text)}</span>
+            ${second ? `<span class="eta-secondary">${escapeHtml(second.text)}</span>` : ""}
+          `;
+        } catch (_) {
+          targetEl.innerHTML = `<span class="eta-primary empty">—</span>`;
+        }
+      };
+
+      appState.nearbyObserver = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((obs) => {
+            if (obs.isIntersecting) {
+              const idx = Number(obs.target.dataset.nearbyIdx);
+              loadNearbyCardEta(idx);
+              appState.nearbyObserver.unobserve(obs.target);
+            }
+          });
+        },
+        { root: document.getElementById("nearbyScroll"), rootMargin: "120px" }
+      );
+
+      container.querySelectorAll(".nearby-card").forEach((card) => {
+        const idx = Number(card.dataset.nearbyIdx);
+        card.addEventListener("click", () => {
+          const entry = visibleSlice[idx];
+          openRouteDetail(entry.routeFile, entry.bound, entry.stopId);
+        });
+        appState.nearbyObserver.observe(card);
+      });
+    }
+
+    function renderRoutesFilterChips() {
+      const filters = [
+        { id: "all", label: t("filterAll") },
+        { id: "kmb_lwb", label: t("filterKmbLwb") },
+        { id: "ctb", label: t("filterCtb") },
+        { id: "joint", label: t("filterJoint") },
+        { id: "recent", label: t("filterRecent") }
+      ];
+      const row = document.getElementById("routesFilterRow");
+      row.innerHTML = filters
+        .map((f) => `<button class="chip ${appState.routesFilter === f.id ? "active" : ""}" data-routes-filter="${f.id}">${escapeHtml(f.label)}</button>`)
+        .join("");
+      row.querySelectorAll("[data-routes-filter]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          appState.routesFilter = btn.dataset.routesFilter;
+          renderRoutesFilterChips();
+          updateNumpadAvailability();
+          renderRoutesList();
+        });
+      });
+    }
+
+    function buildNumpadButtons() {
+      const digitLayout = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "CLR", "0", "⌫"];
+      const letterLayout = ["A", "B", "C", "D", "E", "F", "H", "K", "M", "N", "P", "R", "S", "T", "W", "X"];
+
+      const digitsEl = document.getElementById("numpadDigits");
+      digitsEl.innerHTML = digitLayout
+        .map((key) => {
+          const isFunc = key === "CLR" || key === "⌫";
+          return `<button class="num-key ${isFunc ? "func-key" : ""}" data-pad-key="${key}">${key}</button>`;
+        })
+        .join("");
+
+      const lettersEl = document.getElementById("numpadLetters");
+      lettersEl.innerHTML = letterLayout
+        .map((ch) => `<button class="num-key letter-key" data-pad-key="${ch}">${ch}</button>`)
+        .join("");
+
+      document.querySelectorAll("[data-pad-key]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const key = btn.dataset.padKey;
+          if (key === "CLR") {
+            appState.searchQuery = "";
+          } else if (key === "⌫") {
+            appState.searchQuery = appState.searchQuery.slice(0, -1);
+          } else {
+            appState.searchQuery += key;
+          }
+          document.getElementById("routeSearchInput").value = appState.searchQuery;
+          updateClearSearchBtn();
+          updateNumpadAvailability();
+          renderRoutesList();
+        });
+      });
+    }
+
+    function getFilteredSummaryPoolForTrie() {
+      if (appState.routesFilter === "recent") {
+        const recentSet = new Set(appState.recentRouteIds);
+        return appState.routesSummary.filter((r) => recentSet.has(r.id));
+      }
+      return appState.routesSummary.filter((r) => matchesOperatorFilter(r.co, appState.routesFilter));
+    }
+
+    function updateNumpadAvailability() {
+      if (appState.textSearchMode) return;
+      const pool = getFilteredSummaryPoolForTrie();
+      const index =
+        appState.routesFilter === "all" && appState.routePrefixIndex
+          ? appState.routePrefixIndex
+          : new RoutePrefixIndex(pool.map((r) => r.route));
+
+      const validChars = index.getNextValidChars(appState.searchQuery);
+      document.querySelectorAll("[data-pad-key]").forEach((btn) => {
+        const key = btn.dataset.padKey;
+        if (key === "CLR" || key === "⌫") {
+          btn.disabled = appState.searchQuery.length === 0;
+        } else {
+          btn.disabled = !validChars.has(key);
+        }
+      });
+    }
+
+    function updateClearSearchBtn() {
+      document.getElementById("clearSearchBtn").classList.toggle("visible", appState.searchQuery.length > 0);
+    }
+
+    function updateSearchInputModeUi() {
+      const input = document.getElementById("routeSearchInput");
+      const textBtn = document.getElementById("textSearchToggleBtn");
+      const numpadEl = document.getElementById("numpadContainer");
+      const numpadToggle = document.getElementById("numpadToggleBtn");
+
+      if (appState.textSearchMode) {
+        input.readOnly = false;
+        input.placeholder = t("searchTextPlaceholder");
+        textBtn.textContent = "🔢 " + t("numpadModeBtn");
+        textBtn.classList.add("active");
+        numpadEl.classList.add("collapsed");
+        numpadToggle.style.display = "none";
+      } else {
+        input.readOnly = true;
+        input.placeholder = t("searchNumpadPlaceholder");
+        textBtn.textContent = "🔤 " + t("textModeBtn");
+        textBtn.classList.remove("active");
+        numpadToggle.style.display = "inline-flex";
+        numpadEl.classList.toggle("collapsed", appState.numpadCollapsed);
+        numpadToggle.classList.toggle("active", !appState.numpadCollapsed);
+      }
+    }
+
+    function renderRoutesList() {
+      const container = document.getElementById("routesList");
+      const query = appState.searchQuery.trim().toUpperCase();
+      let pool = getFilteredSummaryPoolForTrie();
+
+      if (appState.routesFilter === "recent") {
+        const orderMap = new Map(appState.recentRouteIds.map((id, i) => [id, i]));
+        pool = [...pool].sort((a, b) => (orderMap.get(a.id) ?? 999) - (orderMap.get(b.id) ?? 999));
+      }
+
+      if (query) {
+        if (appState.textSearchMode) {
+          pool = pool.filter(
+            (r) =>
+              r.route.includes(query) ||
+              r.destTc.toUpperCase().includes(query) ||
+              r.origTc.toUpperCase().includes(query) ||
+              r.destEn.toUpperCase().includes(query) ||
+              r.origEn.toUpperCase().includes(query)
+          );
+        } else {
+          pool = pool.filter((r) => r.route.startsWith(query));
+        }
+      }
+
+      if (pool.length === 0) {
+        container.innerHTML = `<div class="empty-state"><div class="empty-icon">🚌</div><div class="empty-title">${escapeHtml(t("routesEmpty"))}</div></div>`;
+        return;
+      }
+
+      const isEn = appState.settings.lang === "en";
+      const displaySlice = pool.slice(0, 120);
+      container.innerHTML = displaySlice
+        .map((r) => {
+          const dest = isEn ? r.destEn : r.destTc;
+          const orig = isEn ? r.origEn : r.origTc;
+          const tags = [`<span class="mini-tag ${r.co.includes("+") ? "tag-joint" : "tag-" + r.co}">${escapeHtml(formatOperatorLabel(r.co))}</span>`];
+          if (r.circular) tags.push(`<span class="mini-tag">${escapeHtml(t("circular"))}</span>`);
+          if (r.hasSpecial) tags.push(`<span class="mini-tag tag-special">${escapeHtml(t("special"))}</span>`);
+          return `
+            <button class="route-card" data-route-file="${escapeHtml(r.file)}" data-route-bound="${escapeHtml(r.bound)}" data-route-id="${escapeHtml(r.id)}">
+              <div class="route-badge ${getBadgeClass(r.co)}">${escapeHtml(r.route)}</div>
+              <div class="route-info">
+                <div class="route-dest-row">
+                  <span class="dest-prefix">${escapeHtml(t("to"))}</span>
+                  <span>${escapeHtml(dest)}</span>
+                </div>
+                <div class="route-sub-row">
+                  <span>${escapeHtml(t("from"))} ${escapeHtml(orig)}</span>
+                  ${tags.join("")}
+                </div>
+              </div>
+              <div class="route-right">
+                ${r.fare ? `<span class="fare-text">$${escapeHtml(r.fare)}</span>` : ""}
+                <span class="chevron">›</span>
+              </div>
+            </button>
+          `;
+        })
+        .join("");
+
+      container.querySelectorAll(".route-card").forEach((card) => {
+        card.addEventListener("click", () => {
+          const rid = card.dataset.routeId;
+          appState.recentRouteIds = [rid, ...appState.recentRouteIds.filter((id) => id !== rid)].slice(0, 20);
+          persistRecent();
+          openRouteDetail(card.dataset.routeFile, card.dataset.routeBound);
+        });
+      });
+    }
+
+    function renderSavedGroupChips() {
+      const row = document.getElementById("savedGroupRow");
+      const chips = [
+        `<button class="chip ${appState.activeSavedGroup === "ALL" ? "active" : ""}" data-saved-group="ALL">${escapeHtml(t("filterAll"))}</button>`,
+        ...appState.savedGroups.map(
+          (g) => `<button class="chip ${appState.activeSavedGroup === g ? "active" : ""}" data-saved-group="${escapeHtml(g)}">${escapeHtml(g)}</button>`
+        ),
+        `<button class="chip" id="addSavedGroupBtn">${escapeHtml(t("addGroup"))}</button>`
+      ];
+      row.innerHTML = chips.join("");
+      row.querySelectorAll("[data-saved-group]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          appState.activeSavedGroup = btn.dataset.savedGroup;
+          renderSavedGroupChips();
+          renderSavedList(false);
+        });
+      });
+      document.getElementById("addSavedGroupBtn")?.addEventListener("click", () => {
+        const name = prompt(t("groupPrompt"));
+        if (name && name.trim()) {
+          const cleaned = name.trim().slice(0, 12);
+          if (!appState.savedGroups.includes(cleaned)) {
+            appState.savedGroups.push(cleaned);
+            persistSaved();
+          }
+          appState.activeSavedGroup = cleaned;
+          renderSavedGroupChips();
+          renderSavedList(false);
+        }
+      });
+    }
+
+    async function renderSavedList(forceEta = false) {
+      const container = document.getElementById("savedList");
+      const statusEl = document.getElementById("savedStatusText");
+      const visibleItems =
+        appState.activeSavedGroup === "ALL"
+          ? appState.savedItems
+          : appState.savedItems.filter((item) => (item.group || "") === appState.activeSavedGroup);
+
+      statusEl.textContent = `${t("tabSaved")} (${visibleItems.length})`;
+
+      if (visibleItems.length === 0) {
+        container.innerHTML = `
+          <div class="empty-state">
+            <div class="empty-icon">⭐</div>
+            <div class="empty-title">${escapeHtml(t("savedEmptyTitle"))}</div>
+            <div class="empty-desc">${escapeHtml(t("savedEmptyDesc"))}</div>
+          </div>
+        `;
+        return;
+      }
+
+      const isEn = appState.settings.lang === "en";
+      container.innerHTML = visibleItems
+        .map((item, idx) => {
+          const dest = isEn ? item.destEn : item.destTc;
+          const stopName = isEn ? item.stopNameEn : item.stopNameTc;
+          const editControls = appState.savedEditMode
+            ? `
+              <div class="saved-edit-controls">
+                <button class="order-btn" data-move-up="${escapeHtml(item.key)}">↑</button>
+                <button class="order-btn" data-move-down="${escapeHtml(item.key)}">↓</button>
+                <button class="order-btn del" data-del-saved="${escapeHtml(item.key)}">✕</button>
+              </div>
+            `
+            : "";
+          return `
+            <div class="swipe-item-wrap" data-saved-key="${escapeHtml(item.key)}">
+              <div class="swipe-delete-bg">${escapeHtml(t("delete"))}</div>
+              <div class="swipe-content">
+                <div class="route-card saved-card" data-saved-idx="${idx}">
+                  ${editControls}
+                  <div class="route-badge ${getBadgeClass(item.co)}">${escapeHtml(item.route)}</div>
+                  <div class="route-info">
+                    <div class="route-dest-row">
+                      <span class="dest-prefix">${escapeHtml(t("to"))}</span>
+                      <span>${escapeHtml(dest)}</span>
+                    </div>
+                    <div class="route-sub-row">
+                      <span>${escapeHtml(stopName)}</span>
+                      ${item.group ? `<span class="mini-tag tag-joint">${escapeHtml(item.group)}</span>` : ""}
+                    </div>
+                  </div>
+                  <div class="eta-stack" id="savedEta_${idx}">
+                    <span class="eta-primary empty">...</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+
+      container.querySelectorAll("[data-move-up]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          moveSavedItem(btn.dataset.moveUp, -1);
+        });
+      });
+      container.querySelectorAll("[data-move-down]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          moveSavedItem(btn.dataset.moveDown, 1);
+        });
+      });
+      container.querySelectorAll("[data-del-saved]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          removeSavedItem(btn.dataset.delSaved);
+        });
+      });
+
+      container.querySelectorAll(".swipe-item-wrap").forEach((wrap, idx) => {
+        const key = wrap.dataset.savedKey;
+        const content = wrap.querySelector(".swipe-content");
+        const card = wrap.querySelector(".saved-card");
+        const item = visibleItems[idx];
+
+        attachSwipeToDelete(wrap, content, () => removeSavedItem(key));
+        card.addEventListener("click", () => {
+          if (appState.savedEditMode) return;
+          openRouteDetail(item.routeFile, item.bound, item.kmbStopId || item.ctbStopId, item.serviceType);
+        });
+      });
+
+      await Promise.all(
+        visibleItems.map(async (item, idx) => {
+          const el = document.getElementById(`savedEta_${idx}`);
+          if (!el) return;
+          try {
+            const etas = await fetchCombinedStopEtas(item, forceEta);
+            const validEtas = etas.filter((e) => e.eta);
+            if (validEtas.length === 0) {
+              el.innerHTML = `<span class="eta-primary empty">${escapeHtml(t("noEta"))}</span>`;
+              return;
+            }
+            const first = formatEtaDisplay(validEtas[0].eta);
+            const second = validEtas[1] ? formatEtaDisplay(validEtas[1].eta) : null;
+            el.innerHTML = `
+              <span class="eta-primary ${first.arriving ? "arriving" : ""}">${escapeHtml(first.text)}</span>
+              ${second ? `<span class="eta-secondary">${escapeHtml(second.text)}</span>` : ""}
+            `;
+          } catch (_) {
+            el.innerHTML = `<span class="eta-primary empty">—</span>`;
+          }
+        })
+      );
+    }
+
+    function moveSavedItem(key, delta) {
+      const index = appState.savedItems.findIndex((i) => i.key === key);
+      if (index < 0) return;
+      const targetIndex = index + delta;
+      if (targetIndex < 0 || targetIndex >= appState.savedItems.length) return;
+      const [moved] = appState.savedItems.splice(index, 1);
+      appState.savedItems.splice(targetIndex, 0, moved);
+      persistSaved();
+      renderSavedList(false);
+    }
+
+    function removeSavedItem(key) {
+      appState.savedItems = appState.savedItems.filter((i) => i.key !== key);
+      persistSaved();
+      renderSavedList(false);
+      if (appState.detail.open) renderDetailStops();
+    }
+
+    function attachSwipeToDelete(wrapper, contentEl, onDelete) {
+      let startX = 0;
+      let startY = 0;
+      let deltaX = 0;
+      let swiping = false;
+
+      contentEl.addEventListener(
+        "touchstart",
+        (e) => {
+          if (appState.savedEditMode) return;
+          startX = e.touches[0].clientX;
+          startY = e.touches[0].clientY;
+          deltaX = 0;
+          swiping = false;
+        },
+        { passive: true }
+      );
+
+      contentEl.addEventListener(
+        "touchmove",
+        (e) => {
+          if (appState.savedEditMode) return;
+          const dx = e.touches[0].clientX - startX;
+          const dy = e.touches[0].clientY - startY;
+          if (!swiping && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) {
+            swiping = true;
+            contentEl.classList.add("dragging");
+          }
+          if (swiping && dx < 0) {
+            deltaX = Math.max(dx, -130);
+            contentEl.style.transform = `translateX(${deltaX}px)`;
+          }
+        },
+        { passive: true }
+      );
+
+      contentEl.addEventListener("touchend", () => {
+        if (!swiping) return;
+        contentEl.classList.remove("dragging");
+        if (deltaX < -88) {
+          contentEl.style.transform = "translateX(-100%)";
+          setTimeout(onDelete, 160);
+        } else {
+          contentEl.style.transform = "translateX(0)";
+        }
+      });
+    }
+
+    function renderSettingsPage() {
+      const container = document.getElementById("settingsScroll");
+      const isEn = appState.settings.lang === "en";
+      const counts = appState.meta?.counts || {};
+      const updatedDisplay = appState.meta?.updatedAt ? appState.meta.updatedAt.replace("T", " ").slice(0, 16) : "—";
+      const versionDisplay = appState.appVersion?.version || "local";
+
+      container.innerHTML = `
+        <div class="settings-group">
+          <div class="settings-title">${escapeHtml(t("settingsTheme"))}</div>
+          <div class="theme-grid">
+            ${THEMES.map(
+              (th) => `
+              <button class="theme-swatch-btn ${appState.settings.theme === th.id ? "active" : ""}" data-pick-theme="${th.id}">
+                <span class="swatch-dot" style="background:${th.color}"></span>
+                <span>${escapeHtml(isEn ? th.en : th.tc)}</span>
+              </button>`
+            ).join("")}
+          </div>
+          <div class="setting-row" style="margin-top:10px;">
+            <div class="setting-label">${escapeHtml(t("appearanceMode"))}</div>
+            <div class="segmented">
+              <button class="seg-btn ${appState.settings.mode === "system" ? "active" : ""}" data-pick-mode="system">${escapeHtml(t("modeSystem"))}</button>
+              <button class="seg-btn ${appState.settings.mode === "light" ? "active" : ""}" data-pick-mode="light">${escapeHtml(t("modeLight"))}</button>
+              <button class="seg-btn ${appState.settings.mode === "dark" ? "active" : ""}" data-pick-mode="dark">${escapeHtml(t("modeDark"))}</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <div class="settings-title">${escapeHtml(t("settingsCommute"))}</div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">${escapeHtml(t("mergeJointLabel"))}</div>
+              <div class="setting-desc">${escapeHtml(t("mergeJointDesc"))}</div>
+            </div>
+            <button class="switch ${appState.settings.mergeJoint ? "on" : ""}" id="toggleMergeJoint" aria-label="Merge Joint"></button>
+          </div>
+          <div class="setting-row">
+            <div class="setting-label">${escapeHtml(t("nearbyRadiusLabel"))}</div>
+            <div class="segmented">
+              ${[300, 500, 800]
+                .map(
+                  (r) =>
+                    `<button class="seg-btn ${appState.settings.nearbyRadius === r ? "active" : ""}" data-pick-radius="${r}">${r}m</button>`
+                )
+                .join("")}
+            </div>
+          </div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">${escapeHtml(t("osmDarkLabel"))}</div>
+              <div class="setting-desc">${escapeHtml(t("osmDarkDesc"))}</div>
+            </div>
+            <button class="switch ${appState.settings.osmDarkFilter ? "on" : ""}" id="toggleOsmDark" aria-label="OSM Dark"></button>
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <div class="settings-title">${escapeHtml(t("settingsDb"))}</div>
+          <div class="setting-row">
+            <span class="setting-label">${escapeHtml(t("dbUpdated"))}</span>
+            <span style="font-size:13px;font-weight:700;color:var(--text-muted)">${escapeHtml(updatedDisplay)}</span>
+          </div>
+          <div class="setting-row">
+            <span class="setting-label">${escapeHtml(t("appVersion"))}</span>
+            <span style="font-size:13px;font-weight:700;color:var(--text-muted)">${escapeHtml(versionDisplay)}</span>
+          </div>
+          <div class="stat-grid">
+            <div class="stat-box"><div class="stat-num">${(counts.kmb || 0) + (counts.lwb || 0)}</div><div class="stat-label">${escapeHtml(t("kmbCount"))}</div></div>
+            <div class="stat-box"><div class="stat-num">${counts.ctb || 0}</div><div class="stat-label">${escapeHtml(t("ctbCount"))}</div></div>
+            <div class="stat-box"><div class="stat-num">${counts.joint || 0}</div><div class="stat-label">${escapeHtml(t("jointCount"))}</div></div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
+            <button class="secondary-btn" id="manualCheckUpdateBtn">↻ ${escapeHtml(t("checkUpdate"))}</button>
+            <button class="secondary-btn" id="settingsInstallGuideBtn">📲 ${escapeHtml(t("installGuideBtn"))}</button>
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <div class="settings-title">${escapeHtml(t("settingsBackup"))}</div>
+          <textarea id="backupCodeBox" class="backup-textarea" placeholder="JSON / Backup Code"></textarea>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <button class="secondary-btn" id="copyBackupBtn">📋 ${escapeHtml(t("copyBackup"))}</button>
+            <button class="primary-btn" id="restoreBackupBtn">📥 ${escapeHtml(t("restoreBackup"))}</button>
+          </div>
+        </div>
+      `;
+
+      container.querySelectorAll("[data-pick-theme]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          appState.settings.theme = btn.dataset.pickTheme;
+          persistSettings();
+          applyThemeAndLanguage();
+        });
+      });
+      container.querySelectorAll("[data-pick-mode]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          appState.settings.mode = btn.dataset.pickMode;
+          persistSettings();
+          applyThemeAndLanguage();
+        });
+      });
+      container.querySelectorAll("[data-pick-radius]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          appState.settings.nearbyRadius = Number(btn.dataset.pickRadius);
+          persistSettings();
+          computeNearbyEntries();
+          renderNearbyList(false);
+          renderSettingsPage();
+        });
+      });
+      document.getElementById("toggleMergeJoint")?.addEventListener("click", () => {
+        appState.settings.mergeJoint = !appState.settings.mergeJoint;
+        persistSettings();
+        renderSettingsPage();
+      });
+      document.getElementById("toggleOsmDark")?.addEventListener("click", () => {
+        appState.settings.osmDarkFilter = !appState.settings.osmDarkFilter;
+        persistSettings();
+        applyThemeAndLanguage();
+      });
+      document.getElementById("manualCheckUpdateBtn")?.addEventListener("click", () => checkVersionUpdate(true));
+      document.getElementById("settingsInstallGuideBtn")?.addEventListener("click", openInstallGuideModal);
+
+      document.getElementById("copyBackupBtn")?.addEventListener("click", async () => {
+        const payload = JSON.stringify({ saved: appState.savedItems, groups: appState.savedGroups });
+        const box = document.getElementById("backupCodeBox");
+        box.value = payload;
+        try {
+          await navigator.clipboard.writeText(payload);
+          showToast(t("backupCopied"));
+        } catch (_) {
+          box.select();
+          document.execCommand("copy");
+          showToast(t("backupCopied"));
+        }
+      });
+
+      document.getElementById("restoreBackupBtn")?.addEventListener("click", () => {
+        const raw = document.getElementById("backupCodeBox").value.trim();
+        try {
+          const parsed = JSON.parse(raw);
+          if (!Array.isArray(parsed.saved)) throw new Error("invalid");
+          appState.savedItems = parsed.saved;
+          if (Array.isArray(parsed.groups) && parsed.groups.length > 0) {
+            appState.savedGroups = parsed.groups;
+          }
+          persistSaved();
+          renderSavedGroupChips();
+          renderSavedList(true);
+          showToast(t("restoreSuccess"));
+        } catch (_) {
+          showToast(t("restoreInvalid"));
+        }
+      });
+    }
+
+    async function openRouteDetail(routeFile, bound = "O", focusStopId = null, targetServiceType = null) {
+      const overlay = document.getElementById("detailOverlay");
+      overlay.classList.add("open");
+      appState.detail.open = true;
+      appState.detail.routeFile = routeFile;
+      appState.detail.boardingIndex = null;
+      appState.detail.alightingIndex = null;
+      appState.detail.selectingAlight = false;
+      updateJourneyBanner();
+
+      document.getElementById("stopsScroll").innerHTML = `<div class="empty-state">${escapeHtml(t("loadingEta"))}</div>`;
+
+      try {
+        const doc = await loadRouteDocument(routeFile);
+        appState.detail.routeDoc = doc;
+        appState.detail.bound = doc.directions[bound] ? bound : Object.keys(doc.directions)[0];
+        const variants = doc.directions[appState.detail.bound] || [];
+        let vIdx = 0;
+        if (targetServiceType) {
+          const found = variants.findIndex((v) => String(v.serviceType) === String(targetServiceType));
+          if (found >= 0) vIdx = found;
+        }
+        appState.detail.variantIndex = vIdx;
+
+        const stops = variants[vIdx]?.stops || [];
+        let expandSeq = null;
+        if (focusStopId) {
+          const matchedStop = stops.find((s) => s.kmbStopId === focusStopId || s.ctbStopId === focusStopId);
+          if (matchedStop) expandSeq = matchedStop.seq;
+        }
+        appState.detail.expandedSeq = expandSeq;
+
+        renderDetailHeaderAndVariants();
+        initOrUpdateRouteMap();
+        renderDetailStops();
+
+        if (expandSeq !== null) {
+          setTimeout(() => {
+            const cardEl = document.querySelector(`[data-stop-seq="${expandSeq}"]`);
+            cardEl?.scrollIntoView({ behavior: "smooth", block: "center" });
+          }, 120);
+        }
+      } catch (err) {
+        document.getElementById("stopsScroll").innerHTML = `<div class="empty-state">Error: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    function getCurrentVariant() {
+      const doc = appState.detail.routeDoc;
+      if (!doc) return null;
+      const list = doc.directions[appState.detail.bound] || [];
+      return list[appState.detail.variantIndex] || list[0] || null;
+    }
+
+    function renderDetailHeaderAndVariants() {
+      const doc = appState.detail.routeDoc;
+      const variant = getCurrentVariant();
+      if (!doc || !variant) return;
+      const isEn = appState.settings.lang === "en";
+
+      const badge = document.getElementById("detailRouteBadge");
+      badge.className = `route-badge ${getBadgeClass(doc.co)}`;
+      badge.textContent = doc.route;
+
+      document.getElementById("detailDestText").textContent = `${t("to")} ${isEn ? variant.destEn : variant.destTc}`;
+      document.getElementById("detailMetaText").innerHTML = `
+        <span>${escapeHtml(formatOperatorLabel(doc.co))}</span>
+        ${variant.fullFare ? `<span>· $${escapeHtml(variant.fullFare)}</span>` : ""}
+        ${variant.journeyTime ? `<span>· ~${variant.journeyTime} ${escapeHtml(t("min"))}</span>` : ""}
+      `;
+
+      const variants = doc.directions[appState.detail.bound] || [];
+      const switcher = document.getElementById("variantSwitcherRow");
+      if (variants.length > 1) {
+        switcher.style.display = "flex";
+        switcher.innerHTML = variants
+          .map((v, idx) => {
+            const label =
+              idx === 0
+                ? t("variantMain")
+                : `${t("variantSpecial")} #${v.serviceType} (${(isEn ? v.origEn : v.origTc).slice(0, 10)})`;
+            return `<button class="chip ${idx === appState.detail.variantIndex ? "active" : ""}" data-variant-idx="${idx}">${escapeHtml(label)}</button>`;
+          })
+          .join("");
+        switcher.querySelectorAll("[data-variant-idx]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            appState.detail.variantIndex = Number(btn.dataset.variantIdx);
+            appState.detail.expandedSeq = null;
+            appState.detail.boardingIndex = null;
+            appState.detail.alightingIndex = null;
+            appState.detail.selectingAlight = false;
+            updateJourneyBanner();
+            renderDetailHeaderAndVariants();
+            initOrUpdateRouteMap();
+            renderDetailStops();
+          });
+        });
+      } else {
+        switcher.style.display = "none";
+      }
+    }
+
+    function initOrUpdateRouteMap() {
+      const variant = getCurrentVariant();
+      if (!variant) return;
+
+      if (!appState.detail.map) {
+        appState.detail.map = L.map("routeMap", { zoomControl: false, attributionControl: false });
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19 }).addTo(appState.detail.map);
+      }
+
+      const map = appState.detail.map;
+      if (appState.detail.polylineLayer) map.removeLayer(appState.detail.polylineLayer);
+      if (appState.detail.highlightLayer) map.removeLayer(appState.detail.highlightLayer);
+      if (appState.detail.markersLayer) map.removeLayer(appState.detail.markersLayer);
+
+      const coords = variant.stops.filter((s) => s.lat && s.lng).map((s) => [s.lat, s.lng]);
+      const hasSegment =
+        appState.detail.boardingIndex !== null &&
+        appState.detail.alightingIndex !== null &&
+        appState.detail.alightingIndex > appState.detail.boardingIndex;
+
+      appState.detail.polylineLayer = L.polyline(coords, {
+        color: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#4f46e5",
+        weight: hasSegment ? 3 : 4.5,
+        opacity: hasSegment ? 0.35 : 0.85
+      }).addTo(map);
+
+      if (hasSegment) {
+        const segCoords = variant.stops
+          .slice(appState.detail.boardingIndex, appState.detail.alightingIndex + 1)
+          .filter((s) => s.lat && s.lng)
+          .map((s) => [s.lat, s.lng]);
+        appState.detail.highlightLayer = L.polyline(segCoords, {
+          color: "#059669",
+          weight: 5.5,
+          opacity: 0.95
+        }).addTo(map);
+      }
+
+      appState.detail.markersLayer = L.layerGroup().addTo(map);
+      const isEn = appState.settings.lang === "en";
+      variant.stops.forEach((st, idx) => {
+        if (!st.lat || !st.lng) return;
+        const isBoard = idx === appState.detail.boardingIndex;
+        const isAlight = idx === appState.detail.alightingIndex;
+        const isExpanded = st.seq === appState.detail.expandedSeq;
+
+        const marker = L.circleMarker([st.lat, st.lng], {
+          radius: isBoard || isAlight || isExpanded ? 7.5 : 4.5,
+          color: "#ffffff",
+          weight: 2,
+          fillColor: isBoard ? "#059669" : isAlight ? "#dc2626" : isExpanded ? "#f59e0b" : "#334155",
+          fillOpacity: 1
+        }).addTo(appState.detail.markersLayer);
+
+        marker.bindTooltip(`${st.seq}. ${isEn ? st.nameEn : st.nameTc}`, { direction: "top" });
+        marker.on("click", () => {
+          appState.detail.expandedSeq = st.seq;
+          renderDetailStops();
+          const cardEl = document.querySelector(`[data-stop-seq="${st.seq}"]`);
+          cardEl?.scrollIntoView({ behavior: "smooth", block: "center" });
+        });
+      });
+
+      setTimeout(() => {
+        map.invalidateSize();
+        if (coords.length > 0) {
+          map.fitBounds(L.latLngBounds(coords), { padding: [22, 22] });
+        }
+      }, 260);
+    }
+
+    function updateJourneyBanner() {
+      const banner = document.getElementById("journeyBanner");
+      const textEl = document.getElementById("journeyBannerText");
+      const variant = getCurrentVariant();
+
+      if (appState.detail.selectingAlight) {
+        banner.classList.add("visible");
+        textEl.textContent = "🟢 " + t("selectAlightHint");
+        return;
+      }
+
+      if (
+        variant &&
+        appState.detail.boardingIndex !== null &&
+        appState.detail.alightingIndex !== null &&
+        appState.detail.alightingIndex > appState.detail.boardingIndex
+      ) {
+        const stopCount = appState.detail.alightingIndex - appState.detail.boardingIndex;
+        const totalStops = Math.max(1, variant.stops.length - 1);
+        const totalJourneyMin = variant.journeyTime || Math.round(totalStops * 2.2);
+        const estMins = Math.max(2, Math.round((stopCount / totalStops) * totalJourneyMin));
+        const arriveTime = new Date(Date.now() + estMins * 60000);
+        const clock = `${String(arriveTime.getHours()).padStart(2, "0")}:${String(arriveTime.getMinutes()).padStart(2, "0")}`;
+        banner.classList.add("visible");
+        textEl.textContent = "⏱️ " + t("journeyResult", { stops: stopCount, mins: estMins, time: clock });
+        return;
+      }
+
+      banner.classList.remove("visible");
+    }
+
+    function buildSavedKey(routeFile, bound, serviceType, stopObj) {
+      return `${routeFile}|${bound}|${serviceType}|${stopObj.kmbStopId || ""}|${stopObj.ctbStopId || ""}|${stopObj.seq}`;
+    }
+
+    function renderDetailStops() {
+      const doc = appState.detail.routeDoc;
+      const variant = getCurrentVariant();
+      if (!doc || !variant) return;
+
+      const container = document.getElementById("stopsScroll");
+      const isEn = appState.settings.lang === "en";
+
+      container.innerHTML = variant.stops
+        .map((st, idx) => {
+          const isExpanded = st.seq === appState.detail.expandedSeq;
+          const isBoard = idx === appState.detail.boardingIndex;
+          const isAlight = idx === appState.detail.alightingIndex;
+          const stopName = isEn ? st.nameEn : st.nameTc;
+          const savedKey = buildSavedKey(appState.detail.routeFile, appState.detail.bound, variant.serviceType, st);
+          const isSaved = appState.savedItems.some((item) => item.key === savedKey);
+          const fareVal = st.fare || variant.fullFare;
+          const classes = ["stop-card"];
+          if (isExpanded) classes.push("expanded");
+          if (isBoard) classes.push("boarding");
+          if (isAlight) classes.push("alighting");
+
+          return `
+            <div class="${classes.join(" ")}" data-stop-seq="${st.seq}" data-stop-idx="${idx}">
+              <button class="stop-row-btn">
+                <span class="stop-seq-dot">${st.seq}</span>
+                <div class="stop-name-col">
+                  <div class="stop-name-main">${escapeHtml(stopName)}</div>
+                  <div class="stop-name-sub">
+                    ${st.poleCode ? `<span class="mini-tag">${escapeHtml(t("pole"))} ${escapeHtml(st.poleCode)}</span>` : ""}
+                    ${st.twoWaySection ? `<span class="mini-tag tag-live">${escapeHtml(t("twoWayHint"))}</span>` : ""}
+                  </div>
+                </div>
+                ${fareVal ? `<span class="stop-fare-badge">$${escapeHtml(fareVal)}</span>` : ""}
+              </button>
+              <div class="stop-expanded-panel">
+                <div class="stop-header-actions">
+                  <span style="font-size:12px;font-weight:700;color:var(--text-muted)">${fareVal ? `${escapeHtml(t("fare"))} $${escapeHtml(fareVal)}` : ""}</span>
+                  <div style="display:flex;gap:6px;">
+                    <button class="pill-btn" style="height:28px;font-size:11px;" data-refresh-stop-eta="${idx}">↻</button>
+                    <button class="pill-btn ${isSaved ? "active" : ""}" style="height:28px;font-size:11px;${isSaved ? "background:var(--accent);color:var(--accent-contrast);" : ""}" data-toggle-save="${idx}">
+                      ${isSaved ? "★ " + escapeHtml(t("savedStop")) : "☆ " + escapeHtml(t("saveStop"))}
+                    </button>
+                  </div>
+                </div>
+                <div class="eta-list" id="detailEtaList_${idx}">
+                  <div style="font-size:12px;color:var(--text-muted);padding:4px 2px;">${escapeHtml(t("loadingEta"))}</div>
+                </div>
+                <div class="stop-tools">
+                  <button class="stop-tool-btn ${isBoard ? "active" : ""}" data-tool-journey="${idx}">⏱️ ${escapeHtml(t("toolJourney"))}</button>
+                  <button class="stop-tool-btn" data-tool-same-stop="${idx}">🚏 ${escapeHtml(t("toolSameStop"))}</button>
+                  <button class="stop-tool-btn" data-tool-maps="${idx}">🧭 ${escapeHtml(t("toolMaps"))}</button>
+                </div>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+
+      container.querySelectorAll(".stop-card").forEach((card) => {
+        const seq = Number(card.dataset.stopSeq);
+        const idx = Number(card.dataset.stopIdx);
+        const st = variant.stops[idx];
+
+        card.querySelector(".stop-row-btn").addEventListener("click", () => {
+          if (appState.detail.selectingAlight) {
+            if (idx > appState.detail.boardingIndex) {
+              appState.detail.alightingIndex = idx;
+              appState.detail.selectingAlight = false;
+              updateJourneyBanner();
+              initOrUpdateRouteMap();
+              renderDetailStops();
+              return;
+            }
+          }
+          appState.detail.expandedSeq = appState.detail.expandedSeq === seq ? null : seq;
+          renderDetailStops();
+          if (appState.detail.map && st.lat && st.lng) {
+            appState.detail.map.panTo([st.lat, st.lng], { animate: true });
+          }
+        });
+      });
+
+      container.querySelectorAll("[data-refresh-stop-eta]").forEach((btn) => {
+        btn.addEventListener("click", () => loadExpandedStopEta(Number(btn.dataset.refreshStopEta), true));
+      });
+
+      container.querySelectorAll("[data-toggle-save]").forEach((btn) => {
+        btn.addEventListener("click", () => toggleSaveStop(Number(btn.dataset.toggleSave)));
+      });
+
+      container.querySelectorAll("[data-tool-journey]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const idx = Number(btn.dataset.toolJourney);
+          appState.detail.boardingIndex = idx;
+          appState.detail.alightingIndex = null;
+          appState.detail.selectingAlight = true;
+          updateJourneyBanner();
+          initOrUpdateRouteMap();
+          renderDetailStops();
+        });
+      });
+
+      container.querySelectorAll("[data-tool-same-stop]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const st = variant.stops[Number(btn.dataset.toolSameStop)];
+          openSameStopModal(st);
+        });
+      });
+
+      container.querySelectorAll("[data-tool-maps]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const st = variant.stops[Number(btn.dataset.toolMaps)];
+          if (st.lat && st.lng) {
+            window.open(`https://www.google.com/maps/search/?api=1&query=${st.lat},${st.lng}`, "_blank", "noopener");
+          }
+        });
+      });
+
+      if (appState.detail.expandedSeq !== null) {
+        const expIdx = variant.stops.findIndex((s) => s.seq === appState.detail.expandedSeq);
+        if (expIdx >= 0) loadExpandedStopEta(expIdx, false);
+      }
+    }
+
+    async function loadExpandedStopEta(stopIdx, force = false) {
+      const doc = appState.detail.routeDoc;
+      const variant = getCurrentVariant();
+      const st = variant?.stops[stopIdx];
+      const listEl = document.getElementById(`detailEtaList_${stopIdx}`);
+      if (!doc || !variant || !st || !listEl) return;
+
+      listEl.innerHTML = `<div style="font-size:12px;color:var(--text-muted);padding:4px 2px;">${escapeHtml(t("loadingEta"))}</div>`;
+
+      try {
+        const etas = await fetchCombinedStopEtas(
+          {
+            route: doc.route,
+            co: doc.co,
+            bound: appState.detail.bound,
+            ctbBound: variant.ctbBound || appState.detail.bound,
+            serviceType: variant.serviceType,
+            kmbStopId: st.kmbStopId,
+            kmbSeq: st.kmbSeq,
+            ctbStopId: st.ctbStopId,
+            ctbSeq: st.ctbSeq
+          },
+          force
+        );
+
+        if (etas.length === 0) {
+          listEl.innerHTML = `<div class="eta-row"><span style="color:var(--text-muted)">${escapeHtml(t("noEta"))}</span></div>`;
+          return;
+        }
+
+        const isEn = appState.settings.lang === "en";
+        const isJoint = doc.co.includes("+");
+        listEl.innerHTML = etas
+          .slice(0, 4)
+          .map((item) => {
+            const formatted = formatEtaDisplay(item.eta);
+            const rmk = isEn ? item.rmkEn : item.rmkTc;
+            const coBadge = isJoint ? `<span class="mini-tag tag-${item.co}">${escapeHtml(t(item.co))}</span>` : "";
+            const statusBadge = item.eta
+              ? item.scheduled
+                ? `<span class="mini-tag tag-sched">🕒 ${escapeHtml(t("scheduled"))}</span>`
+                : `<span class="mini-tag tag-live">🟢 ${escapeHtml(t("live"))}</span>`
+              : "";
+            return `
+              <div class="eta-row">
+                <div class="eta-row-left">
+                  ${coBadge}
+                  ${statusBadge}
+                  ${rmk ? `<span style="font-size:12px;color:var(--text-muted)">${escapeHtml(rmk)}</span>` : ""}
+                </div>
+                <span class="eta-row-time ${formatted.arriving ? "arriving" : ""}">${item.eta ? escapeHtml(formatted.text) : "—"}</span>
+              </div>
+            `;
+          })
+          .join("");
+      } catch (_) {
+        listEl.innerHTML = `<div class="eta-row"><span style="color:var(--danger)">ETA 載入失敗</span></div>`;
+      }
+    }
+
+    function toggleSaveStop(stopIdx) {
+      const doc = appState.detail.routeDoc;
+      const variant = getCurrentVariant();
+      const st = variant?.stops[stopIdx];
+      if (!doc || !variant || !st) return;
+
+      const key = buildSavedKey(appState.detail.routeFile, appState.detail.bound, variant.serviceType, st);
+      const existingIdx = appState.savedItems.findIndex((item) => item.key === key);
+      if (existingIdx >= 0) {
+        appState.savedItems.splice(existingIdx, 1);
+        persistSaved();
+        renderDetailStops();
+        renderSavedList(false);
+        return;
+      }
+
+      const defaultGroup = appState.activeSavedGroup !== "ALL" ? appState.activeSavedGroup : appState.savedGroups[0] || "";
+      appState.savedItems.unshift({
+        key,
+        group: defaultGroup,
+        routeFile: appState.detail.routeFile,
+        route: doc.route,
+        co: doc.co,
+        bound: appState.detail.bound,
+        ctbBound: variant.ctbBound || appState.detail.bound,
+        serviceType: variant.serviceType,
+        destTc: variant.destTc,
+        destEn: variant.destEn,
+        stopNameTc: st.nameTc,
+        stopNameEn: st.nameEn,
+        kmbStopId: st.kmbStopId,
+        kmbSeq: st.kmbSeq,
+        ctbStopId: st.ctbStopId,
+        ctbSeq: st.ctbSeq
+      });
+      persistSaved();
+      renderDetailStops();
+      renderSavedList(false);
+      showToast("★ " + t("savedStop"));
+    }
+
+    function openModal(title, htmlContent) {
+      document.getElementById("modalTitle").textContent = title;
+      document.getElementById("modalBody").innerHTML = htmlContent;
+      document.getElementById("modalBackdrop").classList.add("open");
+    }
+
+    function closeModal() {
+      document.getElementById("modalBackdrop").classList.remove("open");
+    }
+
+    function openInstallGuideModal() {
+      openModal(t("installGuideTitle"), t("installGuideHtml"));
+    }
+
+    function detectTodayDayBucket() {
+      const now = new Date();
+      const isoToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+      if (appState.meta?.holidays && appState.meta.holidays[isoToday]) return "holiday";
+      const day = now.getDay();
+      if (day === 0) return "holiday";
+      if (day === 6) return "saturday";
+      return "weekday";
+    }
+
+    function openScheduleModal() {
+      const doc = appState.detail.routeDoc;
+      const variant = getCurrentVariant();
+      if (!doc || !variant) return;
+
+      let activeBucket = detectTodayDayBucket();
+
+      const renderScheduleBody = () => {
+        const slots = (variant.headways && variant.headways[activeBucket]) || [];
+        const jtHtml = variant.journeyTime
+          ? `<div style="font-size:12px;font-weight:700;color:var(--text-muted);margin-bottom:10px;">${escapeHtml(t("journeyTimeEst", { m: variant.journeyTime }))}</div>`
+          : "";
+        const tabsHtml = `
+          <div class="segmented" style="width:100%;display:grid;grid-template-columns:repeat(3,1fr);margin-bottom:12px;">
+            <button class="seg-btn ${activeBucket === "weekday" ? "active" : ""}" data-hw-tab="weekday">${escapeHtml(t("weekday"))}</button>
+            <button class="seg-btn ${activeBucket === "saturday" ? "active" : ""}" data-hw-tab="saturday">${escapeHtml(t("saturday"))}</button>
+            <button class="seg-btn ${activeBucket === "holiday" ? "active" : ""}" data-hw-tab="holiday">${escapeHtml(t("holiday"))}</button>
+          </div>
+        `;
+        const tableHtml =
+          slots.length === 0
+            ? `<div style="padding:18px 4px;color:var(--text-muted);font-size:13px;">${escapeHtml(t("noHeadway"))}</div>`
+            : `
+              <table class="headway-table">
+                <thead><tr><th>${escapeHtml(t("timePeriod"))}</th><th>${escapeHtml(t("headwayCol"))}</th></tr></thead>
+                <tbody>
+                  ${slots.map(([startT, endT, mins]) => `<tr><td><b>${escapeHtml(startT)} – ${escapeHtml(endT)}</b></td><td>${escapeHtml(t("everyMin", { m: mins }))}</td></tr>`).join("")}
+                </tbody>
+              </table>
+            `;
+
+        document.getElementById("modalBody").innerHTML = jtHtml + tabsHtml + tableHtml;
+        document.querySelectorAll("[data-hw-tab]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            activeBucket = btn.dataset.hwTab;
+            renderScheduleBody();
+          });
+        });
+      };
+
+      openModal(`${doc.route} · ${t("scheduleTitle")}`, "");
+      renderScheduleBody();
+    }
+
+    async function openSameStopModal(stopObj) {
+      const stopIds = [stopObj.kmbStopId, stopObj.ctbStopId].filter(Boolean);
+      const seen = new Set();
+      const entries = [];
+      for (const sid of stopIds) {
+        const list = appState.stopRoutesMap[sid] || [];
+        const opTag = sid === stopObj.kmbStopId ? "kmb" : "ctb";
+        for (const r of list) {
+          const key = `${r[0]}|${r[3]}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          entries.push({
+            stopId: sid,
+            opTag,
+            routeFile: r[0],
+            routeCode: r[1],
+            displayCo: r[2],
+            bound: r[3],
+            serviceType: r[4],
+            seqNum: r[5],
+            destTc: r[6],
+            destEn: r[7]
+          });
+        }
+      }
+
+      const isEn = appState.settings.lang === "en";
+      const stopTitle = isEn ? stopObj.nameEn : stopObj.nameTc;
+      openModal(
+        `${t("sameStopTitle")} · ${stopTitle}`,
+        `<div class="card-list" id="sameStopBoardList">
+          ${entries
+            .map(
+              (e, idx) => `
+            <button class="route-card" data-same-idx="${idx}">
+              <div class="route-badge ${getBadgeClass(e.displayCo)}">${escapeHtml(e.routeCode)}</div>
+              <div class="route-info">
+                <div class="route-dest-row"><span class="dest-prefix">${escapeHtml(t("to"))}</span><span>${escapeHtml(isEn ? e.destEn : e.destTc)}</span></div>
+                <div class="route-sub-row"><span class="mini-tag">${escapeHtml(formatOperatorLabel(e.displayCo))}</span></div>
+              </div>
+              <div class="eta-stack" id="sameStopEta_${idx}"><span class="eta-primary empty">...</span></div>
+            </button>`
+            )
+            .join("")}
+        </div>`
+      );
+
+      document.querySelectorAll("[data-same-idx]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const e = entries[Number(btn.dataset.sameIdx)];
+          closeModal();
+          openRouteDetail(e.routeFile, e.bound, e.stopId, e.serviceType);
+        });
+      });
+
+      const kmbBatchPromise = stopObj.kmbStopId ? fetchKmbStopBatchEta(stopObj.kmbStopId, true) : Promise.resolve([]);
+      const kmbBatchRows = await kmbBatchPromise;
+
+      await Promise.all(
+        entries.slice(0, 25).map(async (e, idx) => {
+          const el = document.getElementById(`sameStopEta_${idx}`);
+          if (!el) return;
+          let etas = [];
+          if (e.opTag === "kmb") {
+            etas = kmbBatchRows
+              .filter(
+                (r) =>
+                  r.route === e.routeCode &&
+                  r.dir === e.bound &&
+                  String(r.service_type) === String(e.serviceType) &&
+                  Number(r.seq) === Number(e.seqNum) &&
+                  r.eta
+              )
+              .map((r) => ({ eta: r.eta, ts: new Date(r.eta).getTime() }))
+              .filter((r) => r.ts >= Date.now() - 90000)
+              .sort((a, b) => a.ts - b.ts);
+          } else {
+            etas = (await fetchCtbRouteStopEta(e.stopId, e.routeCode, e.bound, e.seqNum, false)).filter((r) => r.eta);
+          }
+          if (etas.length === 0) {
+            el.innerHTML = `<span class="eta-primary empty">${escapeHtml(t("noEta"))}</span>`;
+            return;
+          }
+          const first = formatEtaDisplay(etas[0].eta);
+          el.innerHTML = `<span class="eta-primary ${first.arriving ? "arriving" : ""}">${escapeHtml(first.text)}</span>`;
+        })
+      );
+    }
+
+    function setupMapHeightDrag() {
+      const handle = document.getElementById("mapDragHandle");
+      const mapPane = document.getElementById("mapPane");
+      let dragging = false;
+      let startY = 0;
+      let startH = 0;
+
+      const onMove = (clientY) => {
+        if (!dragging) return;
+        const nextH = Math.min(window.innerHeight * 0.62, Math.max(120, startH + (clientY - startY)));
+        mapPane.style.height = `${nextH}px`;
+      };
+
+      const onEnd = () => {
+        if (!dragging) return;
+        dragging = false;
+        appState.detail.map?.invalidateSize();
+      };
+
+      handle.addEventListener("mousedown", (e) => {
+        dragging = true;
+        startY = e.clientY;
+        startH = mapPane.getBoundingClientRect().height;
+      });
+      window.addEventListener("mousemove", (e) => onMove(e.clientY));
+      window.addEventListener("mouseup", onEnd);
+
+      handle.addEventListener(
+        "touchstart",
+        (e) => {
+          dragging = true;
+          startY = e.touches[0].clientY;
+          startH = mapPane.getBoundingClientRect().height;
+        },
+        { passive: true }
+      );
+      window.addEventListener(
+        "touchmove",
+        (e) => {
+          if (dragging) onMove(e.touches[0].clientY);
+        },
+        { passive: true }
+      );
+      window.addEventListener("touchend", onEnd);
+    }
+
+    function attachPullToRefresh(scrollEl, indicatorEl, onTrigger) {
+      let startY = 0;
+      let pulling = false;
+      let pullDist = 0;
+
+      scrollEl.addEventListener(
+        "touchstart",
+        (e) => {
+          if (scrollEl.scrollTop <= 0) {
+            startY = e.touches[0].clientY;
+            pulling = true;
+            pullDist = 0;
+          }
+        },
+        { passive: true }
+      );
+
+      scrollEl.addEventListener(
+        "touchmove",
+        (e) => {
+          if (!pulling || scrollEl.scrollTop > 0) return;
+          const dy = e.touches[0].clientY - startY;
+          if (dy > 8) {
+            pullDist = Math.min(72, Math.round(dy * 0.45));
+            indicatorEl.style.height = `${pullDist}px`;
+            indicatorEl.textContent = pullDist >= 52 ? t("releaseToRefresh") : t("pullToRefresh");
+          }
+        },
+        { passive: true }
+      );
+
+      scrollEl.addEventListener("touchend", async () => {
+        if (!pulling) return;
+        pulling = false;
+        if (pullDist >= 52) {
+          indicatorEl.style.height = "38px";
+          indicatorEl.textContent = t("refreshing");
+          await onTrigger();
+          checkVersionUpdate(false);
+        }
+        indicatorEl.style.height = "0px";
+      });
+    }
+
+    function switchTab(tabId) {
+      appState.activeTab = tabId;
+      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabId));
+      document.querySelectorAll(".tab-page").forEach((p) => p.classList.remove("active"));
+      const mapIds = { nearby: "tabNearby", routes: "tabRoutes", saved: "tabSaved", settings: "tabSettings" };
+      document.getElementById(mapIds[tabId]).classList.add("active");
+
+      if (tabId === "saved") {
+        renderSavedList(true);
+      } else if (tabId === "nearby" && !appState.userLocation) {
+        locateAndRefreshNearby(false);
+      }
+    }
+
+    function bindGlobalEvents() {
+      document.querySelectorAll(".tab-btn").forEach((btn) => {
+        btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+      });
+
+      document.getElementById("langToggleBtn").addEventListener("click", () => {
+        appState.settings.lang = appState.settings.lang === "tc" ? "en" : "tc";
+        persistSettings();
+        applyThemeAndLanguage();
+      });
+
+      document.getElementById("etaModeToggleBtn").addEventListener("click", () => {
+        const order = ["both", "min", "clock"];
+        const nextIdx = (order.indexOf(appState.settings.etaMode) + 1) % order.length;
+        appState.settings.etaMode = order[nextIdx];
+        persistSettings();
+        applyThemeAndLanguage();
+        if (appState.activeTab === "nearby") renderNearbyList(false);
+      });
+
+      document.getElementById("reloadAppBtn").addEventListener("click", () => window.location.reload());
+      document.getElementById("dismissUpdateBtn").addEventListener("click", () => {
+        document.getElementById("updateBanner").classList.remove("visible");
+      });
+      document.getElementById("openInstallGuideBtn").addEventListener("click", openInstallGuideModal);
+      document.getElementById("dismissInstallBtn").addEventListener("click", () => {
+        localStorage.setItem(STORAGE_KEY_INSTALL_DISMISS, String(Date.now()));
+        document.getElementById("installBanner").classList.remove("visible");
+      });
+
+      document.getElementById("nearbyRefreshBtn").addEventListener("click", () => locateAndRefreshNearby(true));
+      document.getElementById("savedRefreshBtn").addEventListener("click", () => renderSavedList(true));
+      document.getElementById("savedEditToggleBtn").addEventListener("click", () => {
+        appState.savedEditMode = !appState.savedEditMode;
+        document.getElementById("savedEditToggleBtn").textContent = appState.savedEditMode ? t("done") : t("edit");
+        renderSavedList(false);
+      });
+
+      const searchInput = document.getElementById("routeSearchInput");
+      searchInput.addEventListener("input", () => {
+        if (!appState.textSearchMode) return;
+        appState.searchQuery = searchInput.value;
+        updateClearSearchBtn();
+        renderRoutesList();
+      });
+
+      document.getElementById("clearSearchBtn").addEventListener("click", () => {
+        appState.searchQuery = "";
+        searchInput.value = "";
+        updateClearSearchBtn();
+        updateNumpadAvailability();
+        renderRoutesList();
+      });
+
+      document.getElementById("textSearchToggleBtn").addEventListener("click", () => {
+        appState.textSearchMode = !appState.textSearchMode;
+        appState.searchQuery = "";
+        searchInput.value = "";
+        updateClearSearchBtn();
+        updateSearchInputModeUi();
+        if (appState.textSearchMode) {
+          searchInput.focus();
+        } else {
+          searchInput.blur();
+          updateNumpadAvailability();
+        }
+        renderRoutesList();
+      });
+
+      document.getElementById("numpadToggleBtn").addEventListener("click", () => {
+        appState.numpadCollapsed = !appState.numpadCollapsed;
+        updateSearchInputModeUi();
+      });
+
+      document.getElementById("detailBackBtn").addEventListener("click", () => {
+        document.getElementById("detailOverlay").classList.remove("open");
+        appState.detail.open = false;
+      });
+
+      document.getElementById("detailReverseBtn").addEventListener("click", () => {
+        const doc = appState.detail.routeDoc;
+        if (!doc) return;
+        const otherBound = appState.detail.bound === "O" ? "I" : "O";
+        if (!doc.directions[otherBound]) {
+          showToast(t("reverseUnavailable"));
+          return;
+        }
+        appState.detail.bound = otherBound;
+        appState.detail.variantIndex = 0;
+        appState.detail.expandedSeq = null;
+        appState.detail.boardingIndex = null;
+        appState.detail.alightingIndex = null;
+        appState.detail.selectingAlight = false;
+        updateJourneyBanner();
+        renderDetailHeaderAndVariants();
+        initOrUpdateRouteMap();
+        renderDetailStops();
+      });
+
+      document.getElementById("detailScheduleBtn").addEventListener("click", openScheduleModal);
+      document.getElementById("clearJourneyBtn").addEventListener("click", () => {
+        appState.detail.boardingIndex = null;
+        appState.detail.alightingIndex = null;
+        appState.detail.selectingAlight = false;
+        updateJourneyBanner();
+        initOrUpdateRouteMap();
+        renderDetailStops();
+      });
+
+      document.getElementById("modalCloseBtn").addEventListener("click", closeModal);
+      document.getElementById("modalBackdrop").addEventListener("click", (e) => {
+        if (e.target.id === "modalBackdrop") closeModal();
+      });
+
+      attachPullToRefresh(document.getElementById("nearbyScroll"), document.getElementById("nearbyPullIndicator"), async () => {
+        locateAndRefreshNearby(true);
+      });
+      attachPullToRefresh(document.getElementById("savedScroll"), document.getElementById("savedPullIndicator"), async () => {
+        await renderSavedList(true);
+      });
+
+      setupMapHeightDrag();
+
+      window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+        if (appState.settings.mode === "system") applyThemeAndLanguage();
+      });
+
+      setInterval(() => {
+        if (document.hidden) return;
+        if (appState.detail.open && appState.detail.expandedSeq !== null) {
+          const variant = getCurrentVariant();
+          const idx = variant?.stops.findIndex((s) => s.seq === appState.detail.expandedSeq);
+          if (idx >= 0) loadExpandedStopEta(idx, true);
+        } else if (appState.activeTab === "saved" && appState.savedItems.length > 0) {
+          renderSavedList(true);
+        }
+      }, 30000);
+    }
+
+    async function bootstrapApp() {
+      setupPwaIdentity();
+      loadPersistedState();
+      buildNumpadButtons();
+      bindGlobalEvents();
+      applyThemeAndLanguage();
+      maybeShowInstallBanner();
+      checkVersionUpdate(false);
+
+      try {
+        const [metaResp, summaryResp, stopsResp, mapResp] = await Promise.all([
+          fetch("data/meta.json"),
+          fetch("data/routes_summary.json"),
+          fetch("data/stops_compact.json"),
+          fetch("data/stop_routes_map.json")
+        ]);
+        if (!metaResp.ok || !summaryResp.ok) throw new Error("Static data missing");
+
+        appState.meta = await metaResp.json();
+        appState.routesSummary = await summaryResp.json();
+        appState.stopsCompact = stopsResp.ok ? await stopsResp.json() : [];
+        appState.stopRoutesMap = mapResp.ok ? await mapResp.json() : {};
+        appState.routePrefixIndex = new RoutePrefixIndex(appState.routesSummary.map((r) => r.route));
+
+        updateNumpadAvailability();
+        renderRoutesList();
+        renderSettingsPage();
+        locateAndRefreshNearby(false);
+      } catch (err) {
+        document.getElementById("nearbyStatusText").textContent = "未能讀取 data/ 靜態資料庫";
+        document.getElementById("routesList").innerHTML = `
+          <div class="empty-state">
+            <div class="empty-icon">📦</div>
+            <div class="empty-title">未搵到靜態數據</div>
+            <div class="empty-desc">請先執行 GitHub Actions 或本機 python3 scripts/build_hkbus.py 產出 _site/data/。</div>
+          </div>
+        `;
+      }
+    }
+
+    bootstrapApp();
+  </script>
+</body>
+</html>
