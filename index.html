@@ -1560,6 +1560,7 @@
         settingsDb: "資料庫與版本狀態",
         dbUpdated: "最後同步時間",
         appVersion: "App 版本",
+        csdiWaypoints: "CSDI 道路軌跡",
         checkUpdate: "檢查更新",
         upToDate: "已經係最新版本",
         newVersionFound: "發現新版本 {v}，隨時可以更新",
@@ -1665,6 +1666,7 @@
         settingsDb: "Database & Version",
         dbUpdated: "Last Data Sync",
         appVersion: "App Version",
+        csdiWaypoints: "CSDI Road Geometry",
         checkUpdate: "Check for Updates",
         upToDate: "Already on the latest version",
         newVersionFound: "New version {v} available",
@@ -1937,6 +1939,7 @@
       renderSettingsPage();
       if (appState.detail.open) {
         renderDetailHeaderAndVariants();
+        initOrUpdateRouteMap(false);
         renderDetailStops();
       }
     }
@@ -2779,6 +2782,8 @@
       const counts = appState.meta?.counts || {};
       const updatedDisplay = appState.meta?.updatedAt ? appState.meta.updatedAt.replace("T", " ").slice(0, 16) : "—";
       const versionDisplay = appState.appVersion?.version || "local";
+      const waypointsDisplay =
+        counts.variantsTotal != null ? `${counts.waypointsMatched || 0} / ${counts.variantsTotal}` : "—";
 
       container.innerHTML = `
         <div class="settings-group">
@@ -2840,6 +2845,10 @@
           <div class="setting-row">
             <span class="setting-label">${escapeHtml(t("appVersion"))}</span>
             <span style="font-size:13px;font-weight:700;color:var(--text-muted)">${escapeHtml(versionDisplay)}</span>
+          </div>
+          <div class="setting-row">
+            <span class="setting-label">${escapeHtml(t("csdiWaypoints"))}</span>
+            <span style="font-size:13px;font-weight:700;color:var(--text-muted)">${escapeHtml(waypointsDisplay)}</span>
           </div>
           <div class="stat-grid">
             <div class="stat-box"><div class="stat-num">${(counts.kmb || 0) + (counts.lwb || 0)}</div><div class="stat-label">${escapeHtml(t("kmbCount"))}</div></div>
@@ -2964,7 +2973,7 @@
         appState.detail.expandedSeq = expandSeq;
 
         renderDetailHeaderAndVariants();
-        initOrUpdateRouteMap();
+        initOrUpdateRouteMap(true);
         renderDetailStops();
 
         if (expandSeq !== null) {
@@ -3024,7 +3033,7 @@
             appState.detail.selectingAlight = false;
             updateJourneyBanner();
             renderDetailHeaderAndVariants();
-            initOrUpdateRouteMap();
+            initOrUpdateRouteMap(true);
             renderDetailStops();
           });
         });
@@ -3033,7 +3042,30 @@
       }
     }
 
-    function initOrUpdateRouteMap() {
+    function findNearestWaypointIndex(flatPoints, targetLat, targetLng, startIndex = 0) {
+      let bestIdx = startIndex;
+      let bestDist = Infinity;
+      for (let i = startIndex; i < flatPoints.length; i += 1) {
+        const pt = flatPoints[i];
+        const dist = haversineMeters(targetLat, targetLng, pt[0], pt[1]);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestIdx = i;
+        }
+      }
+      return bestIdx;
+    }
+
+    function sliceWaypointsBetweenStops(waypoints, boardStop, alightStop) {
+      const flatPoints = waypoints.flat();
+      if (flatPoints.length < 2 || !boardStop?.lat || !alightStop?.lat) return null;
+      const startIdx = findNearestWaypointIndex(flatPoints, boardStop.lat, boardStop.lng, 0);
+      const endIdx = findNearestWaypointIndex(flatPoints, alightStop.lat, alightStop.lng, startIdx);
+      if (endIdx <= startIdx) return null;
+      return flatPoints.slice(startIdx, endIdx + 1);
+    }
+
+    function initOrUpdateRouteMap(shouldFitBounds = true) {
       const variant = getCurrentVariant();
       if (!variant) return;
 
@@ -3047,27 +3079,40 @@
       if (appState.detail.highlightLayer) map.removeLayer(appState.detail.highlightLayer);
       if (appState.detail.markersLayer) map.removeLayer(appState.detail.markersLayer);
 
-      const coords = variant.stops.filter((s) => s.lat && s.lng).map((s) => [s.lat, s.lng]);
+      const stopCoords = variant.stops.filter((s) => s.lat && s.lng).map((s) => [s.lat, s.lng]);
+      const hasWaypoints = Array.isArray(variant.waypoints) && variant.waypoints.length > 0;
+      const routeGeometry = hasWaypoints ? variant.waypoints : stopCoords;
       const hasSegment =
         appState.detail.boardingIndex !== null &&
         appState.detail.alightingIndex !== null &&
         appState.detail.alightingIndex > appState.detail.boardingIndex;
 
-      appState.detail.polylineLayer = L.polyline(coords, {
+      appState.detail.polylineLayer = L.polyline(routeGeometry, {
         color: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#4f46e5",
-        weight: hasSegment ? 3 : 4.5,
-        opacity: hasSegment ? 0.35 : 0.85
+        weight: hasSegment ? 3.5 : 4.5,
+        opacity: hasSegment ? 0.32 : 0.88,
+        lineJoin: "round",
+        lineCap: "round"
       }).addTo(map);
 
+      let highlightCoords = null;
       if (hasSegment) {
-        const segCoords = variant.stops
-          .slice(appState.detail.boardingIndex, appState.detail.alightingIndex + 1)
-          .filter((s) => s.lat && s.lng)
-          .map((s) => [s.lat, s.lng]);
-        appState.detail.highlightLayer = L.polyline(segCoords, {
+        const boardStop = variant.stops[appState.detail.boardingIndex];
+        const alightStop = variant.stops[appState.detail.alightingIndex];
+        const slicedRoad = hasWaypoints ? sliceWaypointsBetweenStops(variant.waypoints, boardStop, alightStop) : null;
+        highlightCoords =
+          slicedRoad ||
+          variant.stops
+            .slice(appState.detail.boardingIndex, appState.detail.alightingIndex + 1)
+            .filter((s) => s.lat && s.lng)
+            .map((s) => [s.lat, s.lng]);
+
+        appState.detail.highlightLayer = L.polyline(highlightCoords, {
           color: "#059669",
           weight: 5.5,
-          opacity: 0.95
+          opacity: 0.96,
+          lineJoin: "round",
+          lineCap: "round"
         }).addTo(map);
       }
 
@@ -3090,18 +3135,25 @@
         marker.bindTooltip(`${st.seq}. ${isEn ? st.nameEn : st.nameTc}`, { direction: "top" });
         marker.on("click", () => {
           appState.detail.expandedSeq = st.seq;
+          initOrUpdateRouteMap(false);
           renderDetailStops();
           const cardEl = document.querySelector(`[data-stop-seq="${st.seq}"]`);
           cardEl?.scrollIntoView({ behavior: "smooth", block: "center" });
         });
       });
 
+      const boundsPoints = hasSegment && highlightCoords?.length
+        ? highlightCoords
+        : hasWaypoints
+          ? variant.waypoints.flat()
+          : stopCoords;
+
       setTimeout(() => {
         map.invalidateSize();
-        if (coords.length > 0) {
-          map.fitBounds(L.latLngBounds(coords), { padding: [22, 22] });
+        if ((shouldFitBounds || hasSegment) && boundsPoints.length > 0) {
+          map.fitBounds(L.latLngBounds(boundsPoints), { padding: [22, 22] });
         }
-      }, 260);
+      }, shouldFitBounds ? 260 : 60);
     }
 
     function updateJourneyBanner() {
@@ -3209,12 +3261,13 @@
               appState.detail.alightingIndex = idx;
               appState.detail.selectingAlight = false;
               updateJourneyBanner();
-              initOrUpdateRouteMap();
+              initOrUpdateRouteMap(false);
               renderDetailStops();
               return;
             }
           }
           appState.detail.expandedSeq = appState.detail.expandedSeq === seq ? null : seq;
+          initOrUpdateRouteMap(false);
           renderDetailStops();
           if (appState.detail.map && st.lat && st.lng) {
             appState.detail.map.panTo([st.lat, st.lng], { animate: true });
@@ -3237,7 +3290,7 @@
           appState.detail.alightingIndex = null;
           appState.detail.selectingAlight = true;
           updateJourneyBanner();
-          initOrUpdateRouteMap();
+          initOrUpdateRouteMap(false);
           renderDetailStops();
         });
       });
@@ -3721,7 +3774,7 @@
         appState.detail.selectingAlight = false;
         updateJourneyBanner();
         renderDetailHeaderAndVariants();
-        initOrUpdateRouteMap();
+        initOrUpdateRouteMap(true);
         renderDetailStops();
       });
 
@@ -3731,7 +3784,7 @@
         appState.detail.alightingIndex = null;
         appState.detail.selectingAlight = false;
         updateJourneyBanner();
-        initOrUpdateRouteMap();
+        initOrUpdateRouteMap(true);
         renderDetailStops();
       });
 
