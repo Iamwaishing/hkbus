@@ -6,6 +6,7 @@ import json
 import math
 import re
 import time
+import urllib.parse
 import xml.etree.ElementTree as ET
 import zipfile
 from collections import defaultdict
@@ -19,6 +20,10 @@ TD_ROUTE_BUS_XML_URL = "https://static.data.gov.hk/td/routes-fares-xml/ROUTE_BUS
 TD_GTFS_ZIP_URL = "https://static.data.gov.hk/td/pt-headway-en/gtfs.zip"
 HOLIDAY_1823_TC_JSON_URL = "https://www.1823.gov.hk/common/ical/tc.json"
 HOLIDAY_1823_TC_ICS_URL = "https://www.1823.gov.hk/common/ical/tc.ics"
+
+CSDI_BUS_DATASET_ID = "td_rcd_1638844988873_41214"
+CSDI_METADATA_XML_URL = f"https://portal.csdi.gov.hk/csdi-webpage/metadata/{CSDI_BUS_DATASET_ID}"
+CSDI_WFS_BASE_URL = f"https://portal.csdi.gov.hk/server/services/common/{CSDI_BUS_DATASET_ID}/MapServer/WFSServer"
 
 OUTPUT_DATA_DIR = Path("_site/data")
 OUTPUT_ROUTES_DIR = OUTPUT_DATA_DIR / "routes"
@@ -37,6 +42,8 @@ ROUTE_SORT_PATTERN = re.compile(r"^([A-Z]*)(\d+)([A-Z]*)$")
 EARTH_RADIUS_METERS = 6371000.0
 JOINT_STOP_MAX_DISTANCE_METERS = 120.0
 GTFS_STOP_MAX_DISTANCE_METERS = 180.0
+WAYPOINT_STITCH_MAX_METERS = 25.0
+WAYPOINT_SIMPLIFY_TOLERANCE_DEG = 0.00004
 CTB_FETCH_WORKERS = 12
 
 
@@ -149,6 +156,356 @@ def format_price(value: float | None) -> str:
     if value is None:
         return ""
     return f"{value:.1f}"
+
+
+def perpendicular_distance_deg(point: list[float], start: list[float], end: list[float]) -> float:
+    dx = end[1] - start[1]
+    dy = end[0] - start[0]
+    if dx == 0.0 and dy == 0.0:
+        return math.hypot(point[0] - start[0], point[1] - start[1])
+    numerator = abs(dx * (start[0] - point[0]) - (start[1] - point[1]) * dy)
+    return numerator / math.hypot(dx, dy)
+
+
+def simplify_polyline_douglas_peucker(points: list[list[float]], tolerance_deg: float) -> list[list[float]]:
+    if len(points) <= 2:
+        return points
+
+    keep = [False] * len(points)
+    keep[0] = True
+    keep[-1] = True
+    stack = [(0, len(points) - 1)]
+
+    while stack:
+        start_idx, end_idx = stack.pop()
+        max_dist = -1.0
+        split_idx = -1
+        start_pt = points[start_idx]
+        end_pt = points[end_idx]
+
+        for idx in range(start_idx + 1, end_idx):
+            dist = perpendicular_distance_deg(points[idx], start_pt, end_pt)
+            if dist > max_dist:
+                max_dist = dist
+                split_idx = idx
+
+        if max_dist > tolerance_deg and split_idx != -1:
+            keep[split_idx] = True
+            stack.append((start_idx, split_idx))
+            stack.append((split_idx, end_idx))
+
+    return [points[i] for i, flag in enumerate(keep) if flag]
+
+
+def extract_and_simplify_geojson_segments(geometry: dict | None) -> list[list[list[float]]]:
+    if not geometry:
+        return []
+    geom_type = geometry.get("type")
+    coords = geometry.get("coordinates")
+    if not coords:
+        return []
+
+    raw_lines = []
+    if geom_type == "LineString":
+        raw_lines = [coords]
+    elif geom_type == "MultiLineString":
+        raw_lines = coords
+    else:
+        return []
+
+    converted_lines: list[list[list[float]]] = []
+    for line in raw_lines:
+        segment: list[list[float]] = []
+        for coord in line:
+            if not isinstance(coord, (list, tuple)) or len(coord) < 2:
+                continue
+            lng = parse_float(coord[0])
+            lat = parse_float(coord[1])
+            if lat is None or lng is None:
+                continue
+            if not (22.0 <= lat <= 22.7 and 113.7 <= lng <= 114.6):
+                continue
+            pt = [round(lat, 5), round(lng, 5)]
+            if not segment or segment[-1] != pt:
+                segment.append(pt)
+        if len(segment) >= 2:
+            converted_lines.append(segment)
+
+    if not converted_lines:
+        return []
+
+    stitched: list[list[list[float]]] = [converted_lines[0]]
+    for seg in converted_lines[1:]:
+        prev_end = stitched[-1][-1]
+        next_start = seg[0]
+        if haversine_meters(prev_end[0], prev_end[1], next_start[0], next_start[1]) <= WAYPOINT_STITCH_MAX_METERS:
+            if stitched[-1][-1] == seg[0]:
+                stitched[-1].extend(seg[1:])
+            else:
+                stitched[-1].extend(seg)
+        else:
+            stitched.append(seg)
+
+    simplified: list[list[list[float]]] = []
+    for seg in stitched:
+        reduced = simplify_polyline_douglas_peucker(seg, WAYPOINT_SIMPLIFY_TOLERANCE_DEG)
+        if len(reduced) >= 2:
+            simplified.append(reduced)
+
+    return simplified
+
+
+def discover_csdi_geojson_download_url(session: requests.Session) -> str | None:
+    xml_bytes = fetch_bytes_with_retry(session, CSDI_METADATA_XML_URL, timeout=30, max_attempts=3)
+    root = ET.fromstring(xml_bytes)
+
+    for resource in root.iter():
+        if not resource.tag.endswith("CI_OnlineResource"):
+            continue
+        url_text = ""
+        meta_texts = []
+        for child in resource.iter():
+            tag_name = child.tag.split("}")[-1]
+            text_val = (child.text or "").strip()
+            if not text_val:
+                continue
+            if tag_name == "URL":
+                url_text = text_val
+            elif tag_name in ("CharacterString", "Anchor"):
+                meta_texts.append(text_val.upper())
+
+        if not url_text:
+            continue
+        joined_meta = " ".join(meta_texts)
+        if "GEOJSON" in joined_meta or url_text.lower().endswith("/geojson"):
+            return url_text
+
+    return None
+
+
+def parse_geojson_bytes(raw_bytes: bytes) -> list[dict]:
+    if raw_bytes[:2] == b"PK":
+        with zipfile.ZipFile(io.BytesIO(raw_bytes)) as archive:
+            candidates = [
+                name
+                for name in archive.namelist()
+                if name.lower().endswith((".geojson", ".json")) and not name.startswith("__MACOSX")
+            ]
+            if not candidates:
+                return []
+            with archive.open(candidates[0]) as fh:
+                payload = json.loads(fh.read().decode("utf-8-sig"))
+                return payload.get("features", [])
+    payload = json.loads(raw_bytes.decode("utf-8-sig"))
+    return payload.get("features", [])
+
+
+def fetch_csdi_features_via_wfs(session: requests.Session) -> list[dict]:
+    caps_url = f"{CSDI_WFS_BASE_URL}?service=WFS&version=2.0.0&request=GetCapabilities"
+    caps_bytes = fetch_bytes_with_retry(session, caps_url, timeout=30, max_attempts=3)
+    caps_root = ET.fromstring(caps_bytes)
+
+    typename = None
+    for elem in caps_root.iter():
+        if elem.tag.split("}")[-1] == "FeatureType":
+            for child in elem:
+                if child.tag.split("}")[-1] == "Name" and (child.text or "").strip():
+                    typename = child.text.strip()
+                    break
+        if typename:
+            break
+
+    if not typename:
+        raise RuntimeError("Could not determine WFS FeatureType Name for CSDI Bus Route")
+
+    features: list[dict] = []
+    page_size = 500
+    start_index = 0
+
+    while True:
+        params = urllib.parse.urlencode(
+            {
+                "service": "WFS",
+                "version": "2.0.0",
+                "request": "GetFeature",
+                "typeNames": typename,
+                "outputFormat": "GEOJSON",
+                "srsName": "EPSG:4326",
+                "count": page_size,
+                "startIndex": start_index,
+            }
+        )
+        page_url = f"{CSDI_WFS_BASE_URL}?{params}"
+        payload = fetch_json_with_retry(session, page_url, timeout=60, max_attempts=4)
+        batch = payload.get("features", [])
+        if not batch:
+            break
+        features.extend(batch)
+        if len(batch) < page_size:
+            break
+        start_index += page_size
+
+    return features
+
+
+def get_case_insensitive_prop(props: dict, *keys: str) -> str:
+    lower_map = {k.lower(): v for k, v in props.items()}
+    for key in keys:
+        val = lower_map.get(key.lower())
+        if val is not None and str(val).strip() != "":
+            return str(val).strip()
+    return ""
+
+
+def fetch_csdi_bus_waypoints(session: requests.Session) -> dict:
+    print("[STEP] Fetching Hong Kong Government CSDI bus route road geometry (Waypoints)...")
+    features: list[dict] = []
+
+    try:
+        download_url = discover_csdi_geojson_download_url(session)
+        if download_url:
+            print(f"[INFO] Downloading CSDI GeoJSON from {download_url}")
+            raw_bytes = fetch_bytes_with_retry(session, download_url, timeout=120, max_attempts=3)
+            features = parse_geojson_bytes(raw_bytes)
+    except Exception as exc:
+        print(f"[WARN] CSDI static GeoJSON download failed ({exc}), trying WFS fallback...")
+
+    if not features:
+        try:
+            print("[INFO] Fetching CSDI Bus Route GeoJSON via WFS 2.0 API...")
+            features = fetch_csdi_features_via_wfs(session)
+        except Exception as exc:
+            print(f"[WARN] CSDI WFS fallback also failed ({exc}); continuing with stop-to-stop fallback")
+            return {"byRouteId": {}, "byRouteName": {}, "featureCount": 0}
+
+    by_route_id: dict[str, list[dict]] = defaultdict(list)
+    by_route_name: dict[str, list[dict]] = defaultdict(list)
+    valid_count = 0
+
+    for feat in features:
+        props = feat.get("properties") or {}
+        segments = extract_and_simplify_geojson_segments(feat.get("geometry"))
+        if not segments:
+            continue
+
+        route_id = get_case_insensitive_prop(props, "ROUTE_ID", "routeId")
+        route_seq = get_case_insensitive_prop(props, "ROUTE_SEQ", "routeSeq")
+        route_name = get_case_insensitive_prop(props, "ROUTE_NAMEE", "routeNameE", "ROUTE_NAMEC", "routeNameC").upper()
+        company_code = get_case_insensitive_prop(props, "COMPANY_CODE", "companyCode").upper()
+
+        flat_points = [pt for seg in segments for pt in seg]
+        entry = {
+            "routeId": route_id,
+            "routeSeq": route_seq,
+            "routeName": route_name,
+            "companyCode": company_code,
+            "segments": segments,
+            "startPt": flat_points[0],
+            "endPt": flat_points[-1],
+            "flatPoints": flat_points,
+        }
+        if route_id:
+            by_route_id[route_id].append(entry)
+        if route_name:
+            by_route_name[route_name].append(entry)
+        valid_count += 1
+
+    print(f"[OK] CSDI waypoints loaded: {valid_count} road geometry features ({len(by_route_id)} unique ROUTE_IDs)")
+    return {"byRouteId": by_route_id, "byRouteName": by_route_name, "featureCount": valid_count}
+
+
+def min_distance_to_points_meters(lat: float, lng: float, points: list[list[float]]) -> float:
+    best = float("inf")
+    step = max(1, len(points) // 160)
+    for idx in range(0, len(points), step):
+        pt = points[idx]
+        dist = haversine_meters(lat, lng, pt[0], pt[1])
+        if dist < best:
+            best = dist
+    end_pt = points[-1]
+    end_dist = haversine_meters(lat, lng, end_pt[0], end_pt[1])
+    return min(best, end_dist)
+
+
+def match_csdi_waypoints_for_variant(
+    route_code: str,
+    operator_key: str,
+    best_td_route_id: str | None,
+    stops_list: list[dict],
+    csdi_data: dict,
+) -> list[list[list[float]]] | None:
+    if not stops_list or csdi_data.get("featureCount", 0) == 0:
+        return None
+
+    candidates: list[dict] = []
+    if best_td_route_id and best_td_route_id in csdi_data["byRouteId"]:
+        candidates = csdi_data["byRouteId"][best_td_route_id]
+    elif route_code in csdi_data["byRouteName"]:
+        all_named = csdi_data["byRouteName"][route_code]
+        candidates = [
+            item
+            for item in all_named
+            if not item["companyCode"]
+            or (operator_key == "ctb" and "CTB" in item["companyCode"])
+            or (operator_key == "lwb" and "LWB" in item["companyCode"])
+            or (operator_key == "kmb" and "KMB" in item["companyCode"])
+            or (operator_key == "joint")
+        ] or all_named
+
+    if not candidates:
+        return None
+
+    valid_stops = [s for s in stops_list if s.get("lat") is not None and s.get("lng") is not None]
+    if len(valid_stops) < 2:
+        return None
+
+    first_stop = valid_stops[0]
+    last_stop = valid_stops[-1]
+    sample_indices = sorted(
+        {
+            0,
+            len(valid_stops) // 4,
+            len(valid_stops) // 2,
+            (3 * len(valid_stops)) // 4,
+            len(valid_stops) - 1,
+        }
+    )
+
+    best_segments = None
+    best_score = float("inf")
+
+    for candidate in candidates:
+        start_pt = candidate["startPt"]
+        end_pt = candidate["endPt"]
+        flat_pts = candidate["flatPoints"]
+
+        forward_endpoint_err = (
+            haversine_meters(first_stop["lat"], first_stop["lng"], start_pt[0], start_pt[1])
+            + haversine_meters(last_stop["lat"], last_stop["lng"], end_pt[0], end_pt[1])
+        ) / 2.0
+
+        reverse_endpoint_err = (
+            haversine_meters(first_stop["lat"], first_stop["lng"], end_pt[0], end_pt[1])
+            + haversine_meters(last_stop["lat"], last_stop["lng"], start_pt[0], start_pt[1])
+        ) / 2.0
+
+        if forward_endpoint_err > 1200.0 and reverse_endpoint_err > 1200.0:
+            continue
+
+        sample_dists = [
+            min_distance_to_points_meters(valid_stops[i]["lat"], valid_stops[i]["lng"], flat_pts)
+            for i in sample_indices
+        ]
+        avg_sample_dist = sum(sample_dists) / len(sample_dists)
+        if avg_sample_dist > 350.0:
+            continue
+
+        score = forward_endpoint_err + avg_sample_dist * 1.5
+        if score < best_score:
+            best_score = score
+            best_segments = candidate["segments"]
+
+    return best_segments
 
 
 def fetch_public_holidays(session: requests.Session) -> dict[str, str]:
@@ -672,10 +1029,10 @@ def match_td_and_gtfs_for_variant(
     stops_list: list[dict],
     td_meta: dict,
     gtfs_data: dict,
-) -> tuple[float | None, int | None, dict]:
+) -> tuple[str | None, float | None, int | None, dict]:
     candidate_ids = td_meta["idsByRoute"].get(route_code, [])
     if not candidate_ids:
-        return None, None, {"weekday": [], "saturday": [], "holiday": []}
+        return None, None, None, {"weekday": [], "saturday": [], "holiday": []}
 
     def company_matches(company_code: str) -> bool:
         if operator_key == "joint":
@@ -750,7 +1107,7 @@ def match_td_and_gtfs_for_variant(
         for stop_item in stops_list:
             stop_item["fare"] = formatted_full
 
-    return full_fare, journey_time, headways
+    return best_route_id, full_fare, journey_time, headways
 
 
 def build_all_data():
@@ -763,6 +1120,7 @@ def build_all_data():
 
     holidays = fetch_public_holidays(session)
     td_meta = fetch_td_route_bus_xml(session)
+    csdi_data = fetch_csdi_bus_waypoints(session)
     kmb_data = fetch_kmb_static_data(session)
     ctb_data = fetch_ctb_static_data(session)
 
@@ -787,6 +1145,8 @@ def build_all_data():
     stops_registry: dict[str, list] = {}
     stop_routes_map: dict[str, list] = defaultdict(list)
     operator_counts = defaultdict(int)
+    variants_total = 0
+    variants_with_waypoints = 0
 
     def register_stop_for_index(
         stop_id: str,
@@ -894,26 +1254,35 @@ def build_all_data():
                     if not stops_list:
                         continue
 
-                    full_fare, journey_time, headways = match_td_and_gtfs_for_variant(
+                    best_td_route_id, full_fare, journey_time, headways = match_td_and_gtfs_for_variant(
                         route_code, operator_key, stops_list, td_meta, gtfs_data
                     )
+                    waypoints = match_csdi_waypoints_for_variant(
+                        route_code, operator_key, best_td_route_id, stops_list, csdi_data
+                    )
+                    variants_total += 1
+                    if waypoints:
+                        variants_with_waypoints += 1
+
                     circular = is_circular_destination(variant["destTc"], variant["destEn"])
 
-                    built_variants.append(
-                        {
-                            "serviceType": variant["serviceType"],
-                            "origTc": variant["origTc"],
-                            "origEn": variant["origEn"],
-                            "destTc": variant["destTc"],
-                            "destEn": variant["destEn"],
-                            "fullFare": format_price(full_fare),
-                            "journeyTime": journey_time,
-                            "circular": circular,
-                            "ctbBound": matched_ctb_bound if is_joint_route else None,
-                            "stops": stops_list,
-                            "headways": headways,
-                        }
-                    )
+                    variant_payload = {
+                        "serviceType": variant["serviceType"],
+                        "origTc": variant["origTc"],
+                        "origEn": variant["origEn"],
+                        "destTc": variant["destTc"],
+                        "destEn": variant["destEn"],
+                        "fullFare": format_price(full_fare),
+                        "journeyTime": journey_time,
+                        "circular": circular,
+                        "ctbBound": matched_ctb_bound if is_joint_route else None,
+                        "stops": stops_list,
+                        "headways": headways,
+                    }
+                    if waypoints:
+                        variant_payload["waypoints"] = waypoints
+
+                    built_variants.append(variant_payload)
 
                     if variant["serviceType"] == sorted_variants[0]["serviceType"]:
                         for st in stops_list:
@@ -1014,9 +1383,16 @@ def build_all_data():
                 if not stops_list:
                     continue
 
-                full_fare, journey_time, headways = match_td_and_gtfs_for_variant(
+                best_td_route_id, full_fare, journey_time, headways = match_td_and_gtfs_for_variant(
                     route_code, "ctb", stops_list, td_meta, gtfs_data
                 )
+                waypoints = match_csdi_waypoints_for_variant(
+                    route_code, "ctb", best_td_route_id, stops_list, csdi_data
+                )
+                variants_total += 1
+                if waypoints:
+                    variants_with_waypoints += 1
+
                 circular = is_circular_destination(rec["destTc"], rec["destEn"])
 
                 variant_doc = {
@@ -1032,6 +1408,9 @@ def build_all_data():
                     "stops": stops_list,
                     "headways": headways,
                 }
+                if waypoints:
+                    variant_doc["waypoints"] = waypoints
+
                 directions_payload[bound] = [variant_doc]
 
                 for st in stops_list:
@@ -1096,6 +1475,8 @@ def build_all_data():
             "totalRouteFiles": sum(operator_counts.values()),
             "totalRouteDirections": len(routes_summary),
             "totalStops": len(stops_registry),
+            "waypointsMatched": variants_with_waypoints,
+            "variantsTotal": variants_total,
         },
         "holidays": holidays,
     }
@@ -1122,7 +1503,7 @@ def build_all_data():
         f"[DONE] HKBus build finished in {elapsed:.1f}s | "
         f"KMB={operator_counts['kmb']}, LWB={operator_counts['lwb']}, "
         f"CTB={operator_counts['ctb']}, Joint={operator_counts['joint']}, "
-        f"Stops={len(stops_registry)}"
+        f"Stops={len(stops_registry)}, Waypoints={variants_with_waypoints}/{variants_total}"
     )
 
 
